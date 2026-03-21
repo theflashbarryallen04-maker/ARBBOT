@@ -1,5 +1,11 @@
 # CLAUDE.md — Funding Rate Arbitrage Bot (Binance / Phemex / Bybit)
 
+## ЯЗЫК ОБЩЕНИЯ
+
+Всё общение, отчёты, комментарии и ответы — **только на русском языке**. Это правило действует всегда и без исключений. Код и технические идентификаторы остаются как есть.
+
+---
+
 ## HOW RULES WORK IN THIS PROJECT
 
 Rules are enforced via **three layers**:
