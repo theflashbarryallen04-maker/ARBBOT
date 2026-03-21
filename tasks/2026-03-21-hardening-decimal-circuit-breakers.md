@@ -20,7 +20,9 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 
 4. **Flatten must verify fill + HALT immediately after** -- The current `_flatten` method is fire-and-forget (creates order, does not check if it filled). Fix: flatten must wait for fill confirmation using the existing `_wait_for_fill` mechanism. If flatten order does not fill, retry once with the same RETRY_OFFSET (NOT wider). If retry fails, HALT engine. CRITICAL: after any flatten (success or failure), engine MUST HALT immediately and notify user with margin info -- do NOT retry opening the position.
 
-5. **Startup reconciliation in ArbitrageEngine.start()** -- Before starting the trading loop, verify: (a) margin mode is cross, (b) leverage is 1x (already done), (c) no unexpected open positions on either exchange for this symbol, (d) sufficient free balance. Report findings via notification. Do NOT block start on warnings -- only block on critical issues (wrong leverage).
+5. **Startup reconciliation in ArbitrageEngine.start()** -- Before starting the trading loop, verify: (a) margin mode is cross, (b) leverage is 1x, (c) no unexpected open positions on either exchange for this symbol, (d) sufficient free balance. Report findings via notification. Do NOT block start on warnings -- only block on critical issues (wrong leverage).
+
+6. **Phemex leverage sign** -- Phemex uses the sign of the leverage value to control margin mode: negative = cross, positive = isolated. `set_leverage(1, symbol)` sets ISOLATED mode. Fix: use `set_leverage(-1, symbol)` for Phemex to set cross margin + 1x leverage. For all other exchanges (Bybit, Binance): use `set_leverage(1, symbol)` as before.
 
 ## Data Sources
 
@@ -55,6 +57,7 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 | 11 | `src/storage/state_store.py` | Migrate from single-file storage to per-symbol files: `state_{symbol_safe}.json` (e.g. `state_WAXP-USDT.json`). Remove race condition between concurrent engines. Before every write: copy current file to `state_{symbol_safe}.backup.json`. On load: if main file is corrupted (JSON parse fails), restore from backup + log warning. If backup also corrupted: start with empty state + log error. Reconciliation at startup will detect open positions on exchanges regardless. | MEDIUM -- all callers use same StateStore interface, but file naming changes. Migration: on first load, check for old single-file format and migrate automatically. |
 | 12 | `src/bot/handlers/stop.py` | Upgrade /stop to show ALL active items (running engines + scheduled tasks) and ask user which to cancel. Show inline buttons: one per running engine, one per scheduled task, plus "Cancel All". Each button stops/cancels only the selected item. | MEDIUM -- changes UX of /stop which is a critical safety command. |
 | 13 | `src/bot/handlers/schedule.py` (new) | New /schedule command: shows list of all scheduled tasks with task id, action (open/close), symbol, start time. Each row has an "Отменить" inline button. Cancels only that specific task. | LOW -- new handler, no impact on existing logic. |
+| 14 | `main.py` | Replace `FileHandler` with `RotatingFileHandler`: fixed filename `bot.log`, maxBytes=10MB, backupCount=4 (max 5 files = 50MB total). Remove timestamp-based filename generation. | LOW -- logging config only, no business logic. |
 
 ## Implementation Phases
 
@@ -117,7 +120,24 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 - [ ] Add delay after cancel for Bybit (BUG-9):
   - After `_cancel_safe`, before `_verify_fill`: add `await asyncio.sleep(0.5)` delay
   - This accounts for Bybit's asynchronous cancel processing (documented in freqtrade #9273)
-  - Acceptance: verify_fill always runs after cancel has been processed by exchange.
+  - Apply same delay in `_equalize_fills` in ALL three places where cancel is followed by fetch:
+    1. Line 153-159: after `_cancel_safe(less_exchange)` → add 0.5s delay before `fetch_order`
+    2. Line 191-194: after `_cancel_safe(less_exchange, eq_order["id"])` for partial eq fill → add 0.5s delay + call `_verify_fill` to get accurate filled amount before returning
+    3. Line 196: after `_cancel_safe` when eq_filled==0 → add 0.5s delay before moving to flatten
+  - Replace `except Exception: pass` in `_equalize_fills` fetch_order (line 159) with: log WARNING + treat as 0 filled
+  - Acceptance: verify_fill always runs after cancel has been processed by exchange. No silent fetch_order failures. Accurate fill counts in all code paths.
+
+- [ ] Fix equalization retry logic in `_equalize_fills`:
+  - Current behavior: equalization fails → immediately flatten excess on more_exchange (Bybit)
+  - New behavior: if equalization order partially fills → calculate remaining diff → retry equalization on less_exchange (Phemex) ONCE MORE for the remaining amount → only flatten on Bybit if retry also fails
+  - Example: Bybit=670, Phemex=500, diff=170 → equalize 170 on Phemex → partial fill 50 → remaining diff=120 → retry equalize 120 on Phemex → if fills: done. If fails: flatten 120 on Bybit
+  - If equalization order fills 0 (not partial): do NOT retry equalization -- go directly to flatten (already confirmed no liquidity)
+  - Acceptance: partial fills on equalization trigger one more attempt on the same exchange before falling back to flatten. Minimises unnecessary flatten operations.
+
+- [ ] Fix deprecated `asyncio.get_event_loop()` in `_wait_for_fill`:
+  - Replace `asyncio.get_event_loop().time()` (×2) with `asyncio.get_running_loop().time()`
+  - Reason: `get_event_loop()` is deprecated in Python 3.10+ and raises DeprecationWarning from within a coroutine; becomes an error in Python 3.12
+  - Acceptance: no DeprecationWarning in logs during normal operation.
 
 - [ ] Wrap `create_order` with timeout (BUG-13):
   - All `create_order` calls wrapped in `asyncio.wait_for(exchange.create_order(...), timeout=ORDER_TIMEOUT * 2)`
@@ -145,11 +165,16 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
     - Bybit: `110007`, `110012`, `110014`, `110006` or strings "Available balance is insufficient", "Insufficient available balance"
     - Phemex: `11001` or string "TE_NO_ENOUGH_AVAILABLE_BALANCE"
     - Fallback: check for "insufficient margin", "not enough margin", "Insufficient balance", "ReduceOnly" in error message
+  - For the successful leg: ALWAYS verify fill status before deciding action (cancel or flatten):
+    - Call `_verify_fill(exchange, order_id)` to get actual filled amount
+    - If filled > 0: do NOT cancel -- call `_flatten` instead (cancel would fail silently on filled order)
+    - If filled == 0: cancel is safe
   - If margin error detected on the failed leg AND the other leg is filled: immediately flatten the filled leg
-  - If flatten succeeds: notify user "Margin insufficient on {exchange}, position flattened on {other_exchange}"
-  - If flatten fails: notify user "CRITICAL: Margin error + flatten failed. Manual intervention required"
+  - If flatten succeeds: notify user "Margin insufficient on {exchange}, position flattened on {other_exchange}" + HALT
+  - If flatten fails: notify user "CRITICAL: Margin error + flatten failed. Manual intervention required" + HALT
+  - If both legs failed (both exceptions): notify user, return zero fill, do NOT HALT (no position exposure)
   - Return value from `_handle_placement_failure` should indicate whether a HALT is needed
-  - Acceptance: margin rejection on second leg never leaves an unhedged position open without flatten attempt + notification.
+  - Acceptance: filled orders are never silently abandoned. Every unhedged position triggers flatten + HALT.
 
 - [ ] Make `execute_chunk` return a structured result:
   - Create a `@dataclass ChunkResult` with fields: `filled: Decimal`, `halt_required: bool`, `halt_reason: str | None`
@@ -182,6 +207,21 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - Import thresholds from `src/config/constants.py`
   - Remove any hardcoded magic numbers (30 for sleep, 5 for zero-fill threshold)
   - Acceptance: no `float` arithmetic on financial values.
+
+- [ ] Fix leverage setup in `ArbitrageEngine.start()` for Phemex:
+  - Replace `await ex.set_leverage(1, symbol)` with exchange-aware call:
+    - Phemex: `await ex.set_leverage(-1, symbol)` (negative = cross margin + 1x)
+    - Bybit, Binance: `await ex.set_leverage(1, symbol)` (unchanged)
+  - Remove the separate `set_margin_mode("cross", symbol)` call for Phemex -- `set_leverage(-1)` handles both margin mode and leverage in one call
+  - Keep `set_margin_mode("cross", symbol)` for Bybit and Binance
+  - Acceptance: Phemex always starts in cross margin mode. No more isolated margin at startup.
+
+- [ ] Set position mode on Phemex at startup in `ArbitrageEngine.start()`:
+  - For Phemex only: call `await phemex_ex.set_position_mode(False, symbol)` (False = one-way mode) before placing any orders
+  - If call fails with "already set" or "no change" error: ignore (already correct)
+  - If call fails with other error: log WARNING + notify user "Could not set one-way mode on Phemex: {error}. Check position mode manually."
+  - Do NOT block start on this failure -- user may already be in correct mode
+  - Acceptance: Phemex is always in one-way mode before trading starts. `TE_ERR_INCONSISTENT_POS_MODE` errors eliminated.
 
 - [ ] Add circuit breaker for CLOSE mode:
   - Add `_consecutive_close_zero: int = 0` counter in `__init__`
@@ -256,7 +296,7 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - If saved state contains `pending_flatten_order_id`: fetch that order from `pending_flatten_exchange`, check its status. Notify user: "Найден незакрытый flatten ордер {order_id} на {exchange}: статус={status}, заполнено={filled}. Проверь позицию вручную." Clear the pending fields from state after check.
   - Acceptance: user sees a reconciliation report in Telegram before the engine starts trading. Pending flatten orders from previous HALT are surfaced and resolved before trading resumes.
 
-### Phase 5: Input Layer + Display (files: 8, 9, 10)
+### Phase 5: Input Layer + Display + Logging (files: 8, 9, 10, 14)
 
 **Dependencies:** Phase 1 (needs Decimal models)
 **Can parallelize:** yes (all three files are independent)
@@ -276,12 +316,19 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - `enter_chunk`: Decimal conversion, same chunk validation as open_position (validate against both exchanges for the selected symbol)
   - `OperationConfig` construction in `_start_close_engines`: `total_size`, `chunk_size` as Decimal
   - `pos_total` calculation: use Decimal
-  - Acceptance: no `float()` for financial user input. Invalid chunk size rejected before engine starts.
+  - Cross-check `pos_total` against reconciliation: after reconciliation runs in `ArbitrageEngine.start()`, if the engine detects that `report.open_positions` total differs from `state.config.total_size` by more than 1 token, send notification: "ВНИМАНИЕ: в state {state_total} токенов, на бирже {exchange_total}. Закрываю {state_total}. Если неверно — останови бот и скорректируй вручную." Do NOT auto-correct — user decides.
+  - Acceptance: no `float()` for financial user input. Invalid chunk size rejected before engine starts. User is always warned if state amount differs from real exchange position.
 
 - [ ] Update `src/utils/helpers.py`:
   - Type hints: `format_spread(spread: Decimal | float) -> str`, `format_price(price: Decimal | float) -> str`, `format_size(size: Decimal | float) -> str`
   - Internal: cast to `float()` for formatting only (f-string formatting with Decimal works but explicit cast is cleaner)
   - Acceptance: functions accept both Decimal and float gracefully.
+
+- [ ] Fix log rotation in `main.py`:
+  - Replace `FileHandler(log_filename)` with `RotatingFileHandler(log_dir / "bot.log", maxBytes=10_000_000, backupCount=4, encoding="utf-8")`
+  - Remove timestamp-based `log_filename` variable and its `datetime` import if unused
+  - Result: max 5 files (`bot.log` + `bot.log.1..4`) = 50MB total. Old logs auto-rotated when file hits 10MB.
+  - Acceptance: `logs/` directory never grows beyond 50MB regardless of number of restarts.
 
 ## Edge Cases
 
