@@ -1,0 +1,4 @@
+ccxt>=4.0.0
+python-telegram-bot>=20.0
+cryptography>=41.0.0
+python-dotenv>=1.0.0

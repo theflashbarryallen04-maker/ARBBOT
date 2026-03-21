@@ -1,0 +1,300 @@
+# Task: Hardening -- Decimal Migration, Circuit Breakers, Flatten Fix, Startup Reconciliation
+
+**Created:** 2026-03-21
+**Status:** READY_FOR_IMPLEMENTATION
+**Complexity:** HIGH
+**Estimated files:** 2 new, 8 modified
+**Execution mode:** single (sequential phases -- each phase depends on the previous)
+
+## Objective
+
+Harden the arbitrage bot by (1) migrating all financial math from float to Decimal, (2) fixing the fire-and-forget flatten bug, (3) adding circuit breakers for open/close modes, (4) adding reactive margin-error handling, and (5) implementing full startup reconciliation. These are all safety-critical fixes -- no new features.
+
+## Architecture Decisions
+
+1. **Decimal everywhere for financial values** -- float arithmetic causes rounding errors that accumulate over many trades. All prices, amounts, sizes, spreads, and rates MUST use `Decimal`. CCXT returns floats, so conversion happens at the connector boundary (immediately on receiving data from CCXT). Display formatting continues to use float/string only at the final output step.
+
+2. **Config file for circuit breaker thresholds** -- All tunable safety parameters (circuit breaker limits, order timeout, aggressive offset, retry offset) go into a new `src/config/constants.py` file. This keeps `settings.py` for env-loaded secrets/paths and `constants.py` for bot behavior parameters. Constants use `Decimal` where they represent financial values.
+
+3. **Engine HALT state** -- When a critical failure occurs (flatten fails, circuit breaker trips, margin error on second leg), the engine enters a HALT state: `is_running = False`, state saved, loud notification sent. HALT is a terminal state -- engine does not auto-recover. User must manually review and restart via Telegram.
+
+4. **Flatten must verify fill** -- The current `_flatten` method is fire-and-forget (creates order, does not check if it filled). Fix: flatten must wait for fill confirmation using the existing `_wait_for_fill` mechanism. If flatten order does not fill, retry once with wider offset. If retry fails, HALT engine.
+
+5. **Startup reconciliation in ArbitrageEngine.start()** -- Before starting the trading loop, verify: (a) margin mode is cross, (b) leverage is 1x (already done), (c) no unexpected open positions on either exchange for this symbol, (d) sufficient free balance. Report findings via notification. Do NOT block start on warnings -- only block on critical issues (wrong leverage).
+
+## Data Sources
+
+| Value | Source | Where used |
+| ----- | ------ | ---------- |
+| Circuit breaker thresholds | `src/config/constants.py` | `ArbitrageEngine`, `OrderExecutor` |
+| Order timeout | `src/config/constants.py` | `OrderExecutor._wait_for_fill` |
+| Aggressive/retry offsets | `src/config/constants.py` | `OrderExecutor` |
+| Exchange positions | `exchange.fetch_positions()` | Startup reconciliation |
+| Exchange balance | `exchange.fetch_balance()` | Startup reconciliation |
+| Margin mode | `exchange.fetch_positions()` | Startup reconciliation |
+
+## Files to Create
+
+| # | File | Type | Purpose | Lines (est.) |
+| - | ---- | ---- | ------- | ------------ |
+| 1 | `src/config/constants.py` | config | All tunable bot constants: circuit breaker thresholds, order timeout, price offsets, reconciliation thresholds | ~50 |
+| 2 | `src/connectors/reconciliation.py` | connector helper | Startup reconciliation logic: check margin mode, positions, balances, open orders. Returns a `ReconciliationReport` dataclass | ~120 |
+
+## Files to Modify
+
+| # | File | What changes | Risk |
+| - | ---- | ------------ | ---- |
+| 3 | `src/strategy/models.py` | Migrate `OperationConfig` and `OperationState` fields from float to Decimal. Add `EngineStatus` enum (RUNNING, HALTED, STOPPED). Update `to_dict`/`from_dict` for Decimal serialization. | MEDIUM -- all consumers of these models must handle Decimal. Serialization to JSON requires `str()` conversion. |
+| 4 | `src/connectors/executor.py` | Full Decimal migration of all price/amount calculations. Move constants to import from `constants.py`. Fix `_flatten` to await fill + retry + HALT on failure. Add margin-error detection in `_handle_placement_failure` (detect margin rejection on second leg -> flatten first leg -> HALT). Return structured result instead of bare float. | HIGH -- this is the core execution engine. Every calculation changes. Test thoroughly. |
+| 5 | `src/strategy/arbitrage.py` | Decimal migration for spread calculation and fill tracking. Add `_consecutive_close_zero` counter + circuit breaker for close mode (10 consecutive zero-fills -> HALT). Import thresholds from `constants.py`. Add `_halt` method. Wire startup reconciliation into `start()`. Handle HALT status from executor. | HIGH -- core engine loop. Must preserve existing behavior while adding safety. |
+| 6 | `src/connectors/price_feed.py` | Convert `last_price` from `float` to `Decimal`. Update `_on_price` to convert CCXT float to Decimal at boundary. | LOW -- isolated change, 3 lines. |
+| 7 | `src/config/settings.py` | No changes needed -- settings.py stays for env vars. | NONE |
+| 8 | `src/bot/handlers/open_position.py` | Convert user input (total_size, chunk_size, target_spread) from `float()` to `Decimal()`. Update `OperationConfig` construction. | LOW -- input parsing only. |
+| 9 | `src/bot/handlers/close_position.py` | Convert chunk_size from `float()` to `Decimal()`. Update `OperationConfig` construction. | LOW -- input parsing only. |
+| 10 | `src/utils/helpers.py` | Update `format_spread`, `format_price`, `format_size` to accept `Decimal`. They already return `str`, so the change is minimal (type hints + ensure `float()` cast at format boundary if needed). | LOW -- display helpers only. |
+
+## Implementation Phases
+
+### Phase 1: Config and Models (files: 1, 3)
+
+**Dependencies:** none
+**Can parallelize:** no (Phase 2 depends on these)
+
+- [ ] Create `src/config/constants.py` with all tunable constants as Decimal values:
+  - `AGGRESSIVE_OFFSET = Decimal("0.02")` (2%)
+  - `RETRY_OFFSET = Decimal("0.03")` (3%)
+  - `ORDER_TIMEOUT = 5` (seconds, int -- not financial)
+  - `OPEN_ZERO_FILL_CIRCUIT_BREAKER = 5` (consecutive zero-fills before HALT in open mode)
+  - `CLOSE_ZERO_FILL_CIRCUIT_BREAKER = 10` (consecutive zero-fills before HALT in close mode)
+  - `FLATTEN_MAX_RETRIES = 2` (attempts to flatten before HALT)
+  - `FLATTEN_RETRY_OFFSET = Decimal("0.05")` (5% -- wider than normal retry for emergency flatten)
+  - `STALE_PRICE_SECONDS = 30`
+  - `ZERO_FILL_PAUSE_SECONDS = 30`
+  - Acceptance: all constants are Decimal where they represent financial values, int where they represent counts/seconds. File is under 60 lines. No business logic.
+
+- [ ] Migrate `src/strategy/models.py` to Decimal:
+  - `OperationConfig.total_size`, `chunk_size`, `target_spread` -> `Decimal`
+  - `OperationState.filled_total`, `base_position` -> `Decimal`
+  - Properties `remaining`, `position_total`, `progress_pct` -> return `Decimal`
+  - `to_dict`: serialize Decimal fields as `str` (JSON-safe)
+  - `from_dict`: deserialize using `Decimal(str(value))`
+  - Add `EngineStatus` enum: `RUNNING = "running"`, `HALTED = "halted"`, `STOPPED = "stopped"`
+  - Acceptance: no `float` in any model field that represents money/size/rate. JSON serialization round-trips correctly.
+
+### Phase 2: Executor Hardening (file: 4)
+
+**Dependencies:** Phase 1
+**Can parallelize:** no (Phase 3 depends on executor)
+
+- [ ] Decimal migration in `src/connectors/executor.py`:
+  - All internal calculations use Decimal (price offsets, amount comparisons, diff calculations)
+  - CCXT `amount_to_precision` and `price_to_precision` return strings -- keep as strings when passing to CCXT, convert result to Decimal for internal use
+  - CCXT `create_order` amount/price params: pass as `float()` at the CCXT boundary only (CCXT expects float)
+  - CCXT `fetch_order` returns float `filled` -- convert to `Decimal(str(value))` immediately
+  - Import all constants from `src/config/constants.py`
+  - Remove module-level `AGGRESSIVE_OFFSET`, `RETRY_OFFSET`, `ORDER_TIMEOUT` constants
+  - Acceptance: no bare `float` arithmetic anywhere in the file. All `float()` calls are only at CCXT API boundary.
+
+- [ ] Fix precision asymmetry between exchanges (BUG-4):
+  - After `amount_to_precision` on both exchanges, take `min(long_amount, short_amount)` so both legs have identical size
+  - Guard check: if min_amount <= 0, log error + return zero fill (do NOT place orders)
+  - Acceptance: both legs always have the same amount. Zero-amount orders are never sent.
+
+- [ ] Fix `_cancel_safe` to log errors (BUG-8):
+  - Replace bare `except Exception: pass` with specific error handling
+  - Log the exception at WARNING level: exchange id, order id, error type, error message
+  - Distinguish "order already filled" (expected, log at DEBUG) from "network error" (WARNING) from "order not found" (WARNING)
+  - Acceptance: no silent error swallowing. Every cancel failure is logged with context.
+
+- [ ] Add delay after cancel for Bybit (BUG-9):
+  - After `_cancel_safe`, before `_verify_fill`: add `await asyncio.sleep(0.5)` delay
+  - This accounts for Bybit's asynchronous cancel processing (documented in freqtrade #9273)
+  - Acceptance: verify_fill always runs after cancel has been processed by exchange.
+
+- [ ] Wrap `create_order` with timeout (BUG-13):
+  - All `create_order` calls wrapped in `asyncio.wait_for(exchange.create_order(...), timeout=ORDER_TIMEOUT * 2)`
+  - On timeout: log ERROR with exchange, symbol, side, amount, price + notify user
+  - Acceptance: no CCXT call can hang indefinitely.
+
+- [ ] Detailed logging throughout executor:
+  - Log EVERY order placement: exchange, symbol, side, amount, price, order_id (at INFO level)
+  - Log EVERY fill check: order_id, status, filled amount (at DEBUG level)
+  - Log EVERY cancel attempt: order_id, exchange, reason (at INFO level)
+  - Log EVERY flatten: exchange, amount, opposite_side, price, fill_result (at WARNING level)
+  - Log EVERY error with full context: exchange, symbol, operation, error type, error message, traceback (at ERROR level)
+  - All logs go to the standard logging module (which writes to logs/ via main.py config)
+  - Acceptance: every operation in executor can be traced in log files for post-mortem debugging.
+
+- [ ] Fix `_flatten` to verify fill:
+  - After placing the flatten order, call `_wait_for_fill` to confirm execution
+  - If fill amount is zero after timeout: retry with `FLATTEN_RETRY_OFFSET` (wider than normal)
+  - If retry also fails: return a failure indicator (raise a `FlattenFailedError` or return `False`)
+  - `_flatten` return type changes from `None` to `bool` (True = flattened, False = failed)
+  - Acceptance: `_flatten` never returns without knowing whether the position was closed. On failure, caller receives explicit signal.
+
+- [ ] Add margin-error detection in `_handle_placement_failure`:
+  - When one order succeeds and the other raises an exception, check if the exception indicates insufficient margin (look for common CCXT error strings: "insufficient margin", "not enough margin", "Insufficient balance", "ReduceOnly", error codes)
+  - If margin error detected on the failed leg AND the other leg is filled: immediately flatten the filled leg
+  - If flatten succeeds: notify user "Margin insufficient on {exchange}, position flattened on {other_exchange}"
+  - If flatten fails: notify user "CRITICAL: Margin error + flatten failed. Manual intervention required"
+  - Return value from `_handle_placement_failure` should indicate whether a HALT is needed
+  - Acceptance: margin rejection on second leg never leaves an unhedged position open without flatten attempt + notification.
+
+- [ ] Make `execute_chunk` return a structured result:
+  - Create a `@dataclass ChunkResult` with fields: `filled: Decimal`, `halt_required: bool`, `halt_reason: str | None`
+  - `halt_required=True` when: flatten failed, margin error + flatten failed
+  - All callers check `halt_required` and stop the engine
+  - Acceptance: caller can distinguish "zero fill, try again" from "critical failure, must stop"
+
+### Phase 3: Engine Hardening (files: 5, 6)
+
+**Dependencies:** Phase 2
+**Can parallelize:** no (Phase 4 depends on engine)
+
+- [ ] Decimal migration in `src/connectors/price_feed.py`:
+  - `last_price: Decimal | None` (was `float | None`)
+  - `_on_price` converts CCXT ticker `["last"]` (float) to `Decimal(str(value))`
+  - Acceptance: `last_price` is always `Decimal` or `None`, never `float`.
+
+- [ ] Decimal migration in `src/strategy/arbitrage.py`:
+  - `get_spread()` returns `Decimal | None` instead of `float | None`
+  - Spread calculation: `(short_price - long_price) / long_price * Decimal("100")`
+  - `filled_total` accumulation uses Decimal
+  - `_consecutive_zero` comparison uses Decimal zero
+  - Import thresholds from `src/config/constants.py`
+  - Remove any hardcoded magic numbers (30 for sleep, 5 for zero-fill threshold)
+  - Acceptance: no `float` arithmetic on financial values.
+
+- [ ] Add circuit breaker for CLOSE mode:
+  - Add `_consecutive_close_zero: int = 0` counter in `__init__`
+  - In `_run_close_loop`: if `filled == 0`, increment counter. If counter reaches `CLOSE_ZERO_FILL_CIRCUIT_BREAKER` (10), call `_halt("Close mode: {N} consecutive zero-fill attempts")`
+  - If `filled > 0`, reset counter to 0
+  - Acceptance: close mode halts after 10 consecutive zero fills with notification.
+
+- [ ] Upgrade OPEN mode circuit breaker:
+  - Current behavior: 5 consecutive zero fills -> pause 30s -> reset counter (bot continues)
+  - New behavior: 5 consecutive zero fills -> HALT engine (do not auto-continue)
+  - Import threshold from `OPEN_ZERO_FILL_CIRCUIT_BREAKER`
+  - Acceptance: open mode halts after 5 consecutive zero fills instead of just pausing.
+
+- [ ] Add `_halt` method to `ArbitrageEngine`:
+  - Set `self.state.is_running = False`
+  - Save state via `self.state_store.save(...)`
+  - Send notification: "ENGINE HALTED: {reason}. Manual review required. Use /stop then /open or /close to restart."
+  - Log at ERROR level
+  - Acceptance: engine fully stops, state is preserved, user is notified.
+
+- [ ] Handle `ChunkResult.halt_required` from executor:
+  - In both `_check_and_execute_open` and `_run_close_loop`: after calling `executor.execute_chunk`, check `result.halt_required`
+  - If True: call `_halt(result.halt_reason)`
+  - Acceptance: any HALT signal from executor propagates to engine stop.
+
+### Phase 4: Startup Reconciliation (file: 2, modify 5)
+
+**Dependencies:** Phase 3
+**Can parallelize:** no
+
+- [ ] Create `src/connectors/reconciliation.py`:
+  - `@dataclass ReconciliationReport`:
+    - `margin_modes: dict[str, str]` -- exchange_id -> margin mode
+    - `leverages: dict[str, int | None]` -- exchange_id -> leverage
+    - `open_positions: dict[str, list]` -- exchange_id -> list of open positions for this symbol
+    - `balances: dict[str, Decimal]` -- exchange_id -> free USDT balance
+    - `open_orders: dict[str, list]` -- exchange_id -> list of open orders for this symbol
+    - `warnings: list[str]`
+    - `errors: list[str]` -- critical issues that should block start
+  - `async def reconcile(long_exchange, short_exchange, symbol: str) -> ReconciliationReport`:
+    - Fetch positions from both exchanges (`fetch_positions([symbol])`)
+    - Check margin mode from position data (field: `marginMode`)
+    - Fetch balance from both exchanges (`fetch_balance()`) -- extract USDT free
+    - Fetch open orders from both exchanges (`fetch_open_orders(symbol)`)
+    - Populate warnings for: unexpected positions found, low balance (<100 USDT), margin mode not cross, open orders exist
+    - Populate errors for: critical issues only (none by default -- leverage failure is already handled in engine.start)
+  - `def format_report(report: ReconciliationReport) -> str` -- human-readable summary for Telegram notification
+  - Acceptance: pure data-fetching, no side effects. All exceptions caught per-exchange (one exchange failing does not prevent checking the other). Under 120 lines.
+
+- [ ] Wire reconciliation into `ArbitrageEngine.start()`:
+  - After margin/leverage setup, before starting price feeds
+  - Call `reconcile(self.long_ex, self.short_ex, symbol)`
+  - Send formatted report via `_notify`
+  - If `report.open_positions` is non-empty for either exchange: add to notification "WARNING: Found existing positions on {exchange}" (informational, does not block)
+  - If `report.open_orders` is non-empty: add to notification "WARNING: Found {N} open orders on {exchange}" (informational, does not block)
+  - If `report.errors` is non-empty: raise RuntimeError (blocks start)
+  - Acceptance: user sees a reconciliation report in Telegram before the engine starts trading. No false blocks on valid states.
+
+### Phase 5: Input Layer + Display (files: 8, 9, 10)
+
+**Dependencies:** Phase 1 (needs Decimal models)
+**Can parallelize:** yes (all three files are independent)
+
+- [ ] Update `src/bot/handlers/open_position.py`:
+  - `enter_total`: `Decimal(update.message.text.strip().replace(",", "."))` instead of `float()`
+  - `enter_chunk`: same Decimal conversion
+  - `enter_spread`: same Decimal conversion
+  - `OperationConfig` construction already expects Decimal after Phase 1
+  - Acceptance: no `float()` for financial user input.
+
+- [ ] Update `src/bot/handlers/close_position.py`:
+  - `enter_chunk`: Decimal conversion
+  - `OperationConfig` construction in `_start_close_engines`: `total_size`, `chunk_size` as Decimal
+  - `pos_total` calculation: use Decimal
+  - Acceptance: no `float()` for financial user input.
+
+- [ ] Update `src/utils/helpers.py`:
+  - Type hints: `format_spread(spread: Decimal | float) -> str`, `format_price(price: Decimal | float) -> str`, `format_size(size: Decimal | float) -> str`
+  - Internal: cast to `float()` for formatting only (f-string formatting with Decimal works but explicit cast is cleaner)
+  - Acceptance: functions accept both Decimal and float gracefully.
+
+## Edge Cases
+
+| Case | Expected behavior |
+| ---- | ----------------- |
+| Flatten order times out (no fill) | Retry once with 5% wider offset. If retry also fails, HALT engine + notify. |
+| Flatten order partially fills | Accept partial fill as success (position partially reduced). Log remaining exposure. Do NOT retry the remainder -- HALT and notify so user can handle manually. |
+| Margin error on second leg, first leg filled | Immediately flatten first leg. If flatten succeeds, HALT engine + notify. If flatten fails, HALT engine + CRITICAL notify. |
+| Margin error on second leg, first leg also failed | Both failed -- no position exposure. Notify, return zero fill. Do NOT HALT (no risk). |
+| 5 consecutive zero fills in OPEN mode | HALT engine. User must review why orders are not filling (price moved? exchange issue? chunk too large?). |
+| 10 consecutive zero fills in CLOSE mode | HALT engine. Higher threshold because close mode is more urgent and transient failures are expected. |
+| Startup finds existing positions | Warn via notification but allow start. User may be resuming after a crash. |
+| Startup finds open orders | Warn via notification but allow start. User may have manual orders. |
+| Startup cannot fetch balance | Warn (not error). Exchange might have temporary API issue. |
+| CCXT returns `None` for filled amount | Treat as `Decimal("0")`. Already handled by `or 0` pattern, update to `Decimal("0")`. |
+| JSON deserialization of old float-based state | `from_dict` uses `Decimal(str(value))` which handles both float and string source values. Backwards compatible. |
+| `amount_to_precision` / `price_to_precision` returns string | Already true for CCXT. Convert to Decimal for internal use, convert to float only when passing back to CCXT `create_order`. |
+
+## Risk Scenarios
+
+| Scenario | Max loss | Mitigation |
+| -------- | -------- | ---------- |
+| Flatten fails (order not filled + retry fails) | One unhedged leg exposure (1 chunk size worth of directional risk) | HALT engine immediately. Loud CRITICAL notification. User must manually close on exchange. |
+| Margin error on second leg after first leg fills | One unhedged leg for the time it takes to flatten (~10 seconds) | Flatten uses aggressive price offset (3-5%). Market would need to move >5% in 10s to cause meaningful loss. |
+| Circuit breaker triggers incorrectly (transient API issues) | Missed trading opportunity (not financial loss) | User can restart via Telegram. Thresholds are configurable. 5/10 consecutive failures is a strong signal of a real problem. |
+| Decimal precision causes order rejection | Order rejected by exchange (no position opened) | CCXT `amount_to_precision` / `price_to_precision` handles exchange-specific precision. Convert to float only at CCXT boundary. |
+| Old state file with float values loaded | None (backwards compatible) | `Decimal(str(value))` works for both `Decimal(str(0.001))` and `Decimal(str("0.001"))` |
+
+## Rules to Enforce
+
+1. `rules/architecture/CODE_STYLE.md` -- `Decimal` for all financial math, no bare `except:`, no `print()`, type hints everywhere
+2. `rules/trading/FUNDING_RATE_ARB.md` -- Decimal calculations, entry/exit conditions
+3. `rules/trading/ORDER_EXECUTION.md` -- Fill management, slippage protection, never leave unhedged position
+4. `rules/trading/RISK_MANAGEMENT.md` -- Circuit breakers, pre-trade validation
+5. `rules/architecture/ERROR_HANDLING.md` -- Specific exceptions, no silent failures, retry patterns
+6. `rules/architecture/PROJECT_STRUCTURE.md` -- Module layout, dependency direction (strategy must NOT import connectors directly)
+
+## Dependency Direction Compliance
+
+Note: `src/strategy/arbitrage.py` currently imports from `src/connectors/executor.py` and `src/connectors/price_feed.py`. This violates `rules/architecture/PROJECT_STRUCTURE.md` ("Strategy MUST NOT import connectors"). However, `ArbitrageEngine` is not a pure strategy -- it is an orchestrator that wires connectors to strategy logic. This is an existing architectural decision and is OUT OF SCOPE for this task. The reconciliation module goes in `src/connectors/` (correct -- it uses exchange APIs directly).
+
+## NOT in Scope
+
+- P&L tracking or reporting
+- Order book depth analysis (user manages chunk sizing manually)
+- Margin ratio monitoring during runtime
+- Slippage tracking or reporting
+- Commission/fee tracking
+- Funding rate monitoring or funding rate arbitrage signal detection
+- New Telegram commands
+- Tests (separate task)
+- Refactoring ArbitrageEngine out of strategy/ (architectural decision for later)
+- WebSocket reconnection improvements
+- Rate limit tracking

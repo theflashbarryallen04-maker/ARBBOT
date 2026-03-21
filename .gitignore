@@ -1,0 +1,14 @@
+.idea
+.env
+__pycache__/
+*.pyc
+*.pyo
+data/
+logs/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
