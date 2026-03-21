@@ -69,6 +69,22 @@ v1.0.0
 - Base URL: `https://testnet-api.phemex.com`
 - Separate API keys from testnet.phemex.com
 
+### Error Codes (USDT Perpetual)
+| Code | Meaning |
+|---|---|
+| `11001` | TE_NO_ENOUGH_AVAILABLE_BALANCE (insufficient margin) |
+| `11058` | TE_QTY_TOO_SMALL (quantity below minimum) |
+| `11056` | TE_QTY_TOO_LARGE |
+| `TE_ERR_INCONSISTENT_POS_MODE` | Position mode mismatch — call `set_position_mode()` first |
+| HTTP `429` | Rate limit — check header `X-RateLimit-Retry-After-CONTRACT` |
+
+### Critical Nuances
+- `cancel_order` for USDT perpetual (g-endpoints) **requires `posSide` parameter** — without it, cancel silently fails (CCXT issue #17835). Pass `params={"posSide": "Long" or "Short"}` explicitly.
+- Margin mode NOT a separate field — determined by sign of `leverageEr` in position: `<= 0` = cross, `> 0` = isolated
+- Funding rate symbol format: `.XXXFR8H` (not the trading symbol). Endpoint: `GET /exchange/public/data/funding-rate-history?symbol=.BTCFR8H`
+- `edit_order` does NOT change size for USDT contracts (open CCXT issue #20910) — cancel and replace instead
+- Position mode mismatch (`TE_ERR_INCONSISTENT_POS_MODE`): call `set_position_mode("one-way")` or `"hedged"` before placing orders
+
 ### Notes
 - CCXT handles most Phemex-specific details automatically
 - Requires `defaultType: "swap"` in CCXT config
@@ -100,6 +116,25 @@ v1.0.0
 
 ### Testnet
 - Base URL: `https://api-testnet.bybit.com`
+
+### Error Codes (USDT Perpetual)
+| Code | Meaning |
+|---|---|
+| `110007` | Available balance is insufficient |
+| `110012` | Insufficient available balance |
+| `110014` | Insufficient available balance to add margin |
+| `110006` | Assets unable to cover position margin |
+| `110017` | orderQty will be truncated to zero (amount rounds to 0) |
+| `170140` | Order value exceeded lower limit (below minimum) |
+| `10006` | Too many visits — API rate limit |
+| `10018` | IP rate limit exceeded |
+| `429` | HTTP-level rate limit |
+
+### Critical Nuances
+- `cancel_order` is **ASYNCHRONOUS** — API returns `retCode: 0` immediately but order may not be cancelled yet. Always add 500ms delay before `fetch_order` after cancel.
+- `fetch_positions` returns max **20 positions** by default — always pass `params={'limit': 200}`
+- `tradeMode` field in positions is **DEPRECATED**, always returns `0`. Real margin mode: `GET /v5/account/info` → field `marginMode` (`ISOLATED_MARGIN` / `REGULAR_MARGIN` / `PORTFOLIO_MARGIN`)
+- `fetch_order` history: active orders cached (last 500), cancelled orders only available for 24h
 
 ### Notes
 - CCXT handles Bybit v5 API
