@@ -41,7 +41,11 @@ class PriceFeed:
             self._task.cancel()
             self._task = None
 
-    def _on_price(self, price: float) -> None:
+    def _on_price(self, price: float | None) -> None:
+        """Update last_price from exchange tick. Skips None values safely."""
+        if price is None:
+            logger.debug("Skipping None price from %s", self.exchange.id)
+            return
         # Convert at CCXT boundary -- internal representation is always Decimal
         self.last_price = Decimal(str(price))
         self.last_update = time.time()

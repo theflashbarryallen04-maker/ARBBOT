@@ -85,10 +85,10 @@ class OrderExecutor:
 
         # Compute precision-adjusted amounts on each exchange then take minimum
         long_amount_d = Decimal(
-            str(float(self.long_ex.amount_to_precision(self.symbol, float(chunk_size))))
+            self.long_ex.amount_to_precision(self.symbol, str(chunk_size))
         )
         short_amount_d = Decimal(
-            str(float(self.short_ex.amount_to_precision(self.symbol, float(chunk_size))))
+            self.short_ex.amount_to_precision(self.symbol, str(chunk_size))
         )
         min_amount = min(long_amount_d, short_amount_d)
 
@@ -102,10 +102,10 @@ class OrderExecutor:
             return ChunkResult(filled=Decimal("0"), halt_required=False)
 
         long_order_price_f = float(
-            self.long_ex.price_to_precision(self.symbol, float(long_order_price))
+            self.long_ex.price_to_precision(self.symbol, str(long_order_price))
         )
         short_order_price_f = float(
-            self.short_ex.price_to_precision(self.symbol, float(short_order_price))
+            self.short_ex.price_to_precision(self.symbol, str(short_order_price))
         )
         amount_f = float(min_amount)
 
@@ -309,7 +309,11 @@ class OrderExecutor:
                 order_id, self.symbol, {"acknowledged": True}
             )
             filled = Decimal(str(order.get("filled", 0) or 0))
-        except Exception:
+        except Exception as e:
+            logger.warning(
+                "cancel_and_verify final fetch failed: order_id=%s exchange=%s error=%s",
+                order_id, exchange.id, e,
+            )
             filled = Decimal("0")
         return (filled, False)
 
@@ -386,8 +390,8 @@ class OrderExecutor:
         else:
             eq_price = less_price * (Decimal("1") - RETRY_OFFSET)
 
-        diff_f = float(less_exchange.amount_to_precision(self.symbol, float(diff)))
-        eq_price_f = float(less_exchange.price_to_precision(self.symbol, float(eq_price)))
+        diff_f = float(less_exchange.amount_to_precision(self.symbol, str(diff)))
+        eq_price_f = float(less_exchange.price_to_precision(self.symbol, str(eq_price)))
 
         try:
             eq_order = await asyncio.wait_for(
@@ -421,12 +425,12 @@ class OrderExecutor:
                             # Retry equalization for the remaining amount
                             retry_f = float(
                                 less_exchange.amount_to_precision(
-                                    self.symbol, float(remaining_after)
+                                    self.symbol, str(remaining_after)
                                 )
                             )
                             retry_price_f = float(
                                 less_exchange.price_to_precision(
-                                    self.symbol, float(eq_price)
+                                    self.symbol, str(eq_price)
                                 )
                             )
                             try:
@@ -546,8 +550,8 @@ class OrderExecutor:
         else:
             price = ref_price * (Decimal("1") - RETRY_OFFSET)
 
-        amount_f = float(exchange.amount_to_precision(self.symbol, float(amount)))
-        price_f = float(exchange.price_to_precision(self.symbol, float(price)))
+        amount_f = float(exchange.amount_to_precision(self.symbol, str(amount)))
+        price_f = float(exchange.price_to_precision(self.symbol, str(price)))
 
         logger.info(
             "retry_wider: exchange=%s side=%s amount=%s price=%s",
@@ -594,8 +598,8 @@ class OrderExecutor:
             else:
                 price = last_price * (Decimal("1") - RETRY_OFFSET)
 
-            amount_f = float(exchange.amount_to_precision(self.symbol, float(amount)))
-            price_f = float(exchange.price_to_precision(self.symbol, float(price)))
+            amount_f = float(exchange.amount_to_precision(self.symbol, str(amount)))
+            price_f = float(exchange.price_to_precision(self.symbol, str(price)))
 
             # Signal flatten starting to state_callback
             if self.state_callback:

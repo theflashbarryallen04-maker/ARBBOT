@@ -113,7 +113,12 @@ async def reconcile(
 
             # Fetch open orders
             try:
-                orders = await ex.fetch_open_orders(symbol)
+                if ex.id == "bybit":
+                    orders = await ex.fetch_open_orders(
+                        symbol, params={"limit": 50}
+                    )
+                else:
+                    orders = await ex.fetch_open_orders(symbol)
                 report.open_orders[ex.id] = orders
                 if orders:
                     report.warnings.append(

@@ -461,13 +461,23 @@ class ArbitrageEngine:
                 )
 
     async def _get_margin_mode(self, exchange, symbol: str) -> str | None:
-        """Check current margin mode for a symbol via fetch_positions."""
+        """Check current margin mode for a symbol.
+
+        Bybit: uses fetch_account() -> info.marginMode (reliable).
+        Others (Phemex, Binance): uses fetch_positions -> pos.marginMode.
+        """
         try:
-            positions = await exchange.fetch_positions([symbol])
-            for pos in positions:
-                mode = pos.get("marginMode")
+            if exchange.id == "bybit":
+                account = await exchange.fetch_account()
+                mode = account.get("info", {}).get("marginMode")
                 if mode:
                     return mode
+            else:
+                positions = await exchange.fetch_positions([symbol])
+                for pos in positions:
+                    mode = pos.get("marginMode")
+                    if mode:
+                        return mode
         except Exception as e:
             logger.warning("Could not verify margin mode on %s: %s", exchange.id, e)
         return None
