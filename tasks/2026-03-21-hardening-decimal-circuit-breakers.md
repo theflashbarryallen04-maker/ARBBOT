@@ -58,6 +58,8 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 | 12 | `src/bot/handlers/stop.py` | Upgrade /stop to show ALL active items (running engines + scheduled tasks) and ask user which to cancel. Show inline buttons: one per running engine, one per scheduled task, plus "Cancel All". Each button stops/cancels only the selected item. | MEDIUM -- changes UX of /stop which is a critical safety command. |
 | 13 | `src/bot/handlers/schedule.py` (new) | New /schedule command: shows list of all scheduled tasks with task id, action (open/close), symbol, start time. Each row has an "Отменить" inline button. Cancels only that specific task. | LOW -- new handler, no impact on existing logic. |
 | 14 | `main.py` | Replace `FileHandler` with `RotatingFileHandler`: fixed filename `bot.log`, maxBytes=10MB, backupCount=4 (max 5 files = 50MB total). Remove timestamp-based filename generation. | LOW -- logging config only, no business logic. |
+| 15 | `src/utils/helpers.py` (parse_start_time) | Fix timezone: user always enters UTC time, bot converts to correct delay regardless of server timezone. | LOW -- isolated change in one function. |
+| 16 | `src/strategy/scheduler.py` | Use `datetime.now(timezone.utc)` instead of `datetime.now()` to compare with UTC-aware start_time. | LOW -- one-line change. |
 
 ## Implementation Phases
 
@@ -293,7 +295,10 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - If `report.open_positions` is non-empty for either exchange: add to notification "WARNING: Found existing positions on {exchange}" (informational, does not block)
   - If `report.open_orders` is non-empty: add to notification "WARNING: Found {N} open orders on {exchange}" (informational, does not block)
   - If `report.errors` is non-empty: raise RuntimeError (blocks start)
-  - If saved state contains `pending_flatten_order_id`: fetch that order from `pending_flatten_exchange`, check its status. Notify user: "Найден незакрытый flatten ордер {order_id} на {exchange}: статус={status}, заполнено={filled}. Проверь позицию вручную." Clear the pending fields from state after check.
+  - If saved state contains `pending_flatten_order_id`: fetch that order from `pending_flatten_exchange`, check its status. Use `{"acknowledged": True}` param for ALL exchanges (required for Bybit — without it fetch_order returns empty object).
+    - If fetch succeeds: notify user "Найден незакрытый flatten ордер {order_id} на {exchange}: статус={status}, заполнено={filled}. Проверь позицию вручную."
+    - If fetch raises `OrderNotFound` (Bybit deletes cancelled order history after 24h): notify user "Flatten ордер {order_id} на {exchange} не найден в истории (прошло >24h). Статус неизвестен — проверь позицию на бирже вручную."
+    - In both cases: clear `pending_flatten_order_id` and `pending_flatten_exchange` from state, allow engine to start. Do NOT block start — user has been warned.
   - Acceptance: user sees a reconciliation report in Telegram before the engine starts trading. Pending flatten orders from previous HALT are surfaced and resolved before trading resumes.
 
 ### Phase 5: Input Layer + Display + Logging (files: 8, 9, 10, 14)
@@ -329,6 +334,21 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - Remove timestamp-based `log_filename` variable and its `datetime` import if unused
   - Result: max 5 files (`bot.log` + `bot.log.1..4`) = 50MB total. Old logs auto-rotated when file hits 10MB.
   - Acceptance: `logs/` directory never grows beyond 50MB regardless of number of restarts.
+
+- [ ] Fix UTC timezone in `src/utils/helpers.py:parse_start_time`:
+  - User always enters time in UTC. Server may be in any timezone.
+  - Replace `datetime.now()` with `datetime.now(timezone.utc)`
+  - Parse user input as UTC: `target = now.replace(hour=hours, minute=minutes, second=sec_int, microsecond=microsecond)` — result is UTC-aware datetime
+  - If `target <= now`: add 1 day (unchanged logic)
+  - Return UTC-aware datetime (not naive)
+  - Update prompt text in `open_position.py` and `close_position.py`: `"Start time in UTC (e.g. \`18:00:00.5\` or \`now\`):"`
+  - Update summary display: append " UTC" to time_display string
+  - Acceptance: user enters "16:00:00", server in UTC+3, bot starts at exactly 16:00 UTC.
+
+- [ ] Fix scheduler to use UTC in `src/strategy/scheduler.py`:
+  - Replace `datetime.now()` with `datetime.now(timezone.utc)`
+  - `task.start_time` is now UTC-aware, `datetime.now(timezone.utc)` is also UTC-aware — subtraction works correctly
+  - Acceptance: scheduled delay is correct regardless of server timezone.
 
 ## Edge Cases
 
