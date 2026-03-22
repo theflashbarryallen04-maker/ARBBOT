@@ -1,7 +1,7 @@
 # Task: Hardening -- Decimal Migration, Circuit Breakers, Flatten Fix, Startup Reconciliation
 
 **Created:** 2026-03-21
-**Status:** READY_FOR_IMPLEMENTATION
+**Status:** AWAITING_REVIEW
 **Complexity:** HIGH
 **Estimated files:** 2 new, 8 modified
 **Execution mode:** single (sequential phases -- each phase depends on the previous)
@@ -48,11 +48,11 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 | - | ---- | ------------ | ---- |
 | 3 | `src/strategy/models.py` | Migrate `OperationConfig` and `OperationState` fields from float to Decimal. Add `EngineStatus` enum (RUNNING, HALTED, STOPPED). Update `to_dict`/`from_dict` for Decimal serialization. | MEDIUM -- all consumers of these models must handle Decimal. Serialization to JSON requires `str()` conversion. |
 | 4 | `src/connectors/executor.py` | Full Decimal migration of all price/amount calculations. Move constants to import from `constants.py`. Fix `_flatten` to await fill + retry + HALT on failure. Add margin-error detection in `_handle_placement_failure` (detect margin rejection on second leg -> flatten first leg -> HALT). Return structured result instead of bare float. | HIGH -- this is the core execution engine. Every calculation changes. Test thoroughly. |
-| 5 | `src/strategy/arbitrage.py` | Decimal migration for spread calculation and fill tracking. Add `_consecutive_close_zero` counter + circuit breaker for close mode (10 consecutive zero-fills -> HALT). Import thresholds from `constants.py`. Add `_halt` method. Wire startup reconciliation into `start()`. Handle HALT status from executor. Fix margin mode check: for Bybit use `/v5/account/info` → `marginMode` field (not deprecated `tradeMode`). If isolated detected on any exchange → automatically switch to cross before starting. If switch fails and position exists → HALT. | HIGH -- core engine loop. Must preserve existing behavior while adding safety. |
+| 5 | `src/strategy/arbitrage.py` | Decimal migration for spread calculation and fill tracking. Add `_consecutive_close_zero` counter + circuit breaker for close mode (10 consecutive zero-fills -> HALT). Import thresholds from `constants.py`. Add `_halt` and `_complete` methods. Add `cleanup_callback` parameter to `__init__`. Wire startup reconciliation into `start()`. Handle HALT status from executor. Fix margin mode check: for Bybit use `/v5/account/info` → `marginMode` field (not deprecated `tradeMode`). If isolated detected on any exchange → automatically switch to cross before starting. If switch fails and position exists → HALT. | HIGH -- core engine loop. Must preserve existing behavior while adding safety. |
 | 6 | `src/connectors/price_feed.py` | Convert `last_price` from `float` to `Decimal`. Update `_on_price` to convert CCXT float to Decimal at boundary. | LOW -- isolated change, 3 lines. |
 | 7 | `src/config/settings.py` | No changes needed -- settings.py stays for env vars. | NONE |
-| 8 | `src/bot/handlers/open_position.py` | Convert user input (total_size, chunk_size, target_spread) from `float()` to `Decimal()`. Update `OperationConfig` construction. | LOW -- input parsing only. |
-| 9 | `src/bot/handlers/close_position.py` | Convert chunk_size from `float()` to `Decimal()`. Update `OperationConfig` construction. | LOW -- input parsing only. |
+| 8 | `src/bot/handlers/open_position.py` | Convert user input (total_size, chunk_size, target_spread) from `float()` to `Decimal()`. Update `OperationConfig` construction. Pass `cleanup_callback` to `ArbitrageEngine`. | LOW -- input parsing only. |
+| 9 | `src/bot/handlers/close_position.py` | Convert chunk_size from `float()` to `Decimal()`. Update `OperationConfig` construction. Validate `pos_total > 0` before starting engine. Pass `cleanup_callback` to `ArbitrageEngine`. | LOW -- input parsing only. |
 | 10 | `src/utils/helpers.py` | Update `format_spread`, `format_price`, `format_size` to accept `Decimal`. They already return `str`, so the change is minimal (type hints + ensure `float()` cast at format boundary if needed). | LOW -- display helpers only. |
 | 11 | `src/storage/state_store.py` | Migrate from single-file storage to per-symbol files: `state_{symbol_safe}.json` (e.g. `state_WAXP-USDT.json`). Remove race condition between concurrent engines. Before every write: copy current file to `state_{symbol_safe}.backup.json`. On load: if main file is corrupted (JSON parse fails), restore from backup + log warning. If backup also corrupted: start with empty state + log error. Reconciliation at startup will detect open positions on exchanges regardless. | MEDIUM -- all callers use same StateStore interface, but file naming changes. Migration: on first load, check for old single-file format and migrate automatically. |
 | 12 | `src/bot/handlers/stop.py` | Upgrade /stop to show ALL active items (running engines + scheduled tasks) and ask user which to cancel. Show inline buttons: one per running engine, one per scheduled task, plus "Cancel All". Each button stops/cancels only the selected item. | MEDIUM -- changes UX of /stop which is a critical safety command. |
@@ -77,6 +77,8 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - `FLATTEN_MAX_RETRIES = 2` (flatten retry attempts, both at same RETRY_OFFSET -- NOT wider)
   - `STALE_PRICE_SECONDS = 30`
   - `ZERO_FILL_PAUSE_SECONDS = 30`
+  - `CANCEL_VERIFY_ATTEMPTS = 5` (max poll attempts to confirm cancel, 0.5s each = 2.5s max wait)
+  - `CANCEL_VERIFY_DELAY = 0.5` (seconds between cancel verify polls, int)
   - Acceptance: all constants are Decimal where they represent financial values, int where they represent counts/seconds. File is under 60 lines. No business logic.
 
 - [ ] Migrate `src/strategy/models.py` to Decimal:
@@ -108,6 +110,27 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - After `amount_to_precision` on both exchanges, take `min(long_amount, short_amount)` so both legs have identical size
   - Guard check: if min_amount <= 0, log error + return zero fill (do NOT place orders)
   - Acceptance: both legs always have the same amount. Zero-amount orders are never sent.
+
+- [ ] Add `_cancel_and_verify` method to `OrderExecutor`:
+  - New method: `async def _cancel_and_verify(self, exchange, order_id, side) -> tuple[Decimal, bool]`
+  - Returns `(filled, cancelled)` where `cancelled=True` means order is confirmed cancelled or closed
+  - Flow:
+    1. Call `_cancel_safe(exchange, order_id, side)` to send cancel request
+    2. Poll order status up to `CANCEL_VERIFY_ATTEMPTS` times with `CANCEL_VERIFY_DELAY` between polls:
+       - Fetch order: `await exchange.fetch_order(order_id, self.symbol, {"acknowledged": True})`
+       - If status is `cancelled`: return `(filled, True)`
+       - If status is `closed` (filled while we were cancelling): return `(filled, True)` — treat as cancelled, caller uses filled amount
+       - If status is still `open` or `partial`: retry cancel via `_cancel_safe`, continue polling
+    3. If after all attempts order is still not cancelled: log ERROR "Could not confirm cancel for order {id} on {exchange} after {N} attempts. Skipping new order placement." Return `(filled, False)`
+  - `_cancel_and_verify` replaces `_cancel_safe` in ALL places where a new order is placed immediately after cancel:
+    - `_handle_leg_out:229` — before `_retry_wider`
+    - `_equalize_fills:153` — before `fetch_order` in equalize flow
+    - `_equalize_fills:192` — before returning partial fill result
+    - `_equalize_fills:196` — before flatten
+    - `execute_chunk:77,81` — before `_verify_fill` after timeout
+  - If `cancelled=False` (could not confirm): do NOT place new order. Log error. Return 0 fill to caller.
+  - Keep `_cancel_safe` for cases where cancel is best-effort and no subsequent action depends on it (e.g., cleanup cancels where we don't care about the result)
+  - Acceptance: bot never places a new order on an exchange while the previous order on the same symbol may still be active. Double-order scenario on Bybit eliminated.
 
 - [ ] Fix `_cancel_safe` to log errors + pass posSide for Phemex (BUG-8):
   - Replace bare `except Exception: pass` with specific error handling
@@ -156,11 +179,20 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - Acceptance: every operation in executor can be traced in log files for post-mortem debugging.
 
 - [ ] Fix `_flatten` to verify fill:
+  - Add two exception classes at module level in `executor.py`:
+    - `class FlattenOccurred(Exception)` — flatten placed and filled successfully. Carries `filled: Decimal` attribute.
+    - `class FlattenFailedError(Exception): pass` — flatten placed but did not fill after retry.
   - After placing the flatten order, call `_wait_for_fill` to confirm execution
-  - If fill amount is zero after timeout: cancel first order and WAIT for cancel confirmation before placing retry (prevents two flatten orders existing simultaneously). Then retry once with the same `RETRY_OFFSET` (3%) — NOT a wider offset
-  - If retry also fails: return a failure indicator (raise a `FlattenFailedError` or return `False`)
-  - `_flatten` return type changes from `None` to `bool` (True = flattened, False = failed)
-  - Acceptance: `_flatten` never returns without knowing whether the position was closed. On failure, caller receives explicit signal.
+  - If fill amount > 0: **raise `FlattenOccurred(filled)`** — success, but engine must still HALT (leg-out occurred, user must review)
+  - If fill amount is zero after timeout: cancel via `_cancel_and_verify`. Then retry once with the same `RETRY_OFFSET` (3%) — NOT a wider offset
+  - If retry also fills: **raise `FlattenOccurred(filled)`**
+  - If retry also fails: **raise `FlattenFailedError`**
+  - `_flatten` never returns normally — it always raises one of the two exceptions
+  - In `execute_chunk`: wrap calls to `_equalize_fills` and `_handle_leg_out` in try/except for BOTH exceptions:
+    - `except FlattenOccurred as e` → `ChunkResult(filled=Decimal("0"), halt_required=True, halt_reason="Leg-out: flatten filled {e.filled} tokens. Manual review required.")`
+    - `except FlattenFailedError` → `ChunkResult(filled=Decimal("0"), halt_required=True, halt_reason="Flatten failed after retry. Manual intervention required!")`
+  - `_equalize_fills` and `_handle_leg_out` do NOT need to change — exceptions propagate automatically
+  - Acceptance: engine HALTS after the FIRST flatten regardless of whether it succeeded or failed. No death spiral possible. User notified immediately after first leg-out.
 
 - [ ] Add margin-error detection in `_handle_placement_failure`:
   - When one order succeeds and the other raises an exception, check if the exception indicates insufficient margin using exact error codes:
@@ -180,7 +212,7 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 
 - [ ] Make `execute_chunk` return a structured result:
   - Create a `@dataclass ChunkResult` with fields: `filled: Decimal`, `halt_required: bool`, `halt_reason: str | None`
-  - `halt_required=True` when: flatten failed, margin error + flatten failed
+  - `halt_required=True` when: flatten occurred (success or failure), margin error + flatten
   - All callers check `halt_required` and stop the engine
   - Acceptance: caller can distinguish "zero fill, try again" from "critical failure, must stop"
 
@@ -237,11 +269,19 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - Import threshold from `OPEN_ZERO_FILL_CIRCUIT_BREAKER`
   - Acceptance: open mode halts after 5 consecutive zero fills instead of just pausing.
 
+- [ ] Add `cleanup_callback` to `ArbitrageEngine.__init__`:
+  - New parameter: `cleanup_callback=None` (async callable, no arguments)
+  - Store as `self.cleanup_callback`
+  - Called in `_halt` and `_complete` to remove engine from `engines` dict
+  - Defined in `open_position.py` and `close_position.py` as a closure: `async def cleanup(): context.bot_data["engines"].pop(symbol, None)`
+  - Reason: `ArbitrageEngine` has no access to `bot_data` -- the cleanup callback is the clean way to decouple the engine from the Telegram layer
+  - Acceptance: engine can remove itself from `engines` dict without importing or knowing about Telegram context.
+
 - [ ] Add `_halt` method to `ArbitrageEngine`:
   - Set `self.state.is_running = False`
   - Save state via `self.state_store.save(...)`
   - Stop price feeds: `self.long_feed.stop()`, `self.short_feed.stop()`
-  - Remove engine from `engines` dict in bot_data: `context.bot_data["engines"].pop(symbol, None)` -- prevents duplicate WebSocket connections on restart
+  - Call `self.cleanup_callback()` if set -- removes engine from `engines` dict
   - Send notification: "ENGINE HALTED: {reason}. Manual review required. Use /open or /close to restart."
   - Log at ERROR level
   - Acceptance: engine fully stops, price feeds stopped, engine removed from registry, state preserved, user notified. `/open` can be called immediately after HALT without leftover connections.
@@ -250,6 +290,19 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - In both `_check_and_execute_open` and `_run_close_loop`: after calling `executor.execute_chunk`, check `result.halt_required`
   - If True: call `_halt(result.halt_reason)`
   - Acceptance: any HALT signal from executor propagates to engine stop.
+
+- [ ] Add `_complete` method to `ArbitrageEngine` for natural completion cleanup:
+  - Called when OPEN is fully filled (`remaining <= 0` in `_check_and_execute_open`) and when CLOSE is fully closed (`remaining <= 0` in `_run_close_loop`)
+  - Steps:
+    1. Set `self.state.is_running = False`
+    2. Stop price feeds: `self.long_feed.stop()`, `self.short_feed.stop()`
+    3. Remove engine from `engines` dict in bot_data (same as `_halt`)
+    4. For OPEN: call `self.state_store.save(...)` to persist final state
+    5. For CLOSE: call `self.state_store.clear(...)` to remove state (position fully closed)
+    6. Send notification: OPEN → "Операция завершена! Всего заполнено: {filled_total}". CLOSE → "Закрытие завершено! Всего закрыто: {filled_total}"
+  - Replace the current inline cleanup in both `_check_and_execute_open` (lines 231-236) and `_run_close_loop` (lines 160-165) with a call to `_complete(mode)`
+  - Also calls `self.cleanup_callback()` if set
+  - Acceptance: after natural completion, all WebSocket connections are closed, engine removed from registry. No zombie tasks remain regardless of how the engine stopped.
 
 - [ ] Handle `/stop` during active flatten in `ArbitrageEngine.stop()`:
   - Before cancelling `_task`, check if `self._executing` is True
@@ -309,6 +362,7 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 - [ ] Update `src/bot/handlers/open_position.py`:
   - `enter_total`: `Decimal(update.message.text.strip().replace(",", "."))` instead of `float()`
   - `enter_chunk`: same Decimal conversion, THEN validate against both exchanges:
+  - Pass `cleanup_callback` to `ArbitrageEngine` in `_start_open_engine`: `async def cleanup(): context.bot_data["engines"].pop(symbol, None)`
     - Load market info from both exchanges: `long_ex.markets[symbol]` and `short_ex.markets[symbol]`
     - Calculate minimum valid chunk: `max(long_min_qty, short_min_qty)` rounded up to the larger step size
     - If user chunk < minimum: reply "Минимальный чанк для {symbol} на {exchange} — {min_qty} токенов. Введи {suggested} или больше:" and return to CHUNK_SIZE state
@@ -320,7 +374,9 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
 - [ ] Update `src/bot/handlers/close_position.py`:
   - `enter_chunk`: Decimal conversion, same chunk validation as open_position (validate against both exchanges for the selected symbol)
   - `OperationConfig` construction in `_start_close_engines`: `total_size`, `chunk_size` as Decimal
-  - `pos_total` calculation: use Decimal
+  - `pos_total` calculation: always read from raw state dict via `Decimal(str(s.get("position_total") or s["total_size"]))` — raw dict values after JSON round-trip are strings ("800"), and `:.4f` format spec raises `TypeError` on strings. Both display sites: `close_cmd` (line ~42, symbol display) and `select_symbol` (line ~81, pagination) must use this conversion.
+  - Validate `pos_total > 0` in `_start_close_engines` before creating engine: if `pos_total <= Decimal("0")`, send message "Позиция в state равна 0 для {symbol}. Закрывать нечего. Проверь позицию на бирже вручную." and skip that symbol (continue to next if closing all)
+  - Pass `cleanup_callback` to each `ArbitrageEngine`: `async def cleanup(): context.bot_data["engines"].pop(symbol, None)`
   - Cross-check `pos_total` against reconciliation: after reconciliation runs in `ArbitrageEngine.start()`, if the engine detects that `report.open_positions` total differs from `state.config.total_size` by more than 1 token, send notification: "ВНИМАНИЕ: в state {state_total} токенов, на бирже {exchange_total}. Закрываю {state_total}. Если неверно — останови бот и скорректируй вручную." Do NOT auto-correct — user decides.
   - Acceptance: no `float()` for financial user input. Invalid chunk size rejected before engine starts. User is always warned if state amount differs from real exchange position.
 
@@ -349,6 +405,13 @@ Harden the arbitrage bot by (1) migrating all financial math from float to Decim
   - Replace `datetime.now()` with `datetime.now(timezone.utc)`
   - `task.start_time` is now UTC-aware, `datetime.now(timezone.utc)` is also UTC-aware — subtraction works correctly
   - Acceptance: scheduled delay is correct regardless of server timezone.
+
+- [ ] Fix "Stop All" dict mutation in `src/bot/handlers/stop.py`:
+  - In `select_engine`, the `__ALL__` branch iterates `engines.items()` directly: `for symbol, engine in engines.items()`
+  - After cleanup_callback is added (Phase 3), `engine.stop()` calls `cleanup_callback()` which does `engines.pop(symbol)` — modifying the dict during iteration throws `RuntimeError: dictionary changed size during iteration`
+  - Fix: copy the dict before iterating — `for symbol, engine in list(engines.items()):`
+  - `stopall.py` already does this correctly at line 15 — use the same pattern
+  - Acceptance: `/stop` → "Stop All" stops all engines reliably. No RuntimeError. No engine left running silently.
 
 ## Edge Cases
 

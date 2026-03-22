@@ -48,7 +48,7 @@ async def select_engine(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if choice == "__ALL__":
         await query.edit_message_text("Stopping all engines...")
-        for symbol, engine in engines.items():
+        for symbol, engine in list(engines.items()):
             if engine.state.is_running:
                 await engine.stop()
         await query.edit_message_text("All engines stopped. States saved.")

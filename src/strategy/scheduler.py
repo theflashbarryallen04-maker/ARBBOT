@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ class Scheduler:
     def add(self, task: ScheduledTask, callback) -> None:
         """Schedule a task. callback is an async function to call at start_time."""
         async def _wait_and_run():
-            now = datetime.now()
+            now = datetime.now(timezone.utc)
             delay = (task.start_time - now).total_seconds()
             if delay > 0:
                 await asyncio.sleep(delay)

@@ -2,69 +2,159 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
 from typing import Tuple
+
+from src.config.constants import (
+    AGGRESSIVE_OFFSET,
+    CANCEL_VERIFY_ATTEMPTS,
+    CANCEL_VERIFY_DELAY,
+    ORDER_TIMEOUT,
+    RETRY_OFFSET,
+)
 
 logger = logging.getLogger(__name__)
 
-AGGRESSIVE_OFFSET = 0.02    # 2%
-RETRY_OFFSET = 0.03         # 3%
-ORDER_TIMEOUT = 5            # seconds
+
+class FlattenOccurred(Exception):
+    """Flatten order placed and filled. Engine must HALT after this."""
+
+    def __init__(self, filled: Decimal) -> None:
+        self.filled = filled
+        super().__init__(f"Flatten occurred: filled={filled}")
+
+
+class FlattenFailedError(Exception):
+    """Flatten order placed but did not fill after retry. Engine must HALT."""
+
+
+@dataclass
+class ChunkResult:
+    filled: Decimal
+    halt_required: bool
+    halt_reason: str | None = None
 
 
 class OrderExecutor:
     """Places aggressive limit orders on two exchanges with leg-out protection."""
 
-    def __init__(self, long_exchange, short_exchange, symbol: str, notify_callback=None):
+    def __init__(
+        self,
+        long_exchange,
+        short_exchange,
+        symbol: str,
+        notify_callback=None,
+        state_callback=None,
+    ) -> None:
         self.long_ex = long_exchange
         self.short_ex = short_exchange
         self.symbol = symbol
-        self.notify = notify_callback  # async callable(message: str)
+        self.notify = notify_callback   # async callable(message: str)
+        self.state_callback = state_callback  # async callable(order_id, exchange_id)
 
-    async def execute_chunk(self, chunk_size: float, long_price: float, short_price: float, mode: str) -> float:
+    async def execute_chunk(
+        self,
+        chunk_size: Decimal,
+        long_price: Decimal,
+        short_price: Decimal,
+        mode: str,
+    ) -> ChunkResult:
         """
         Execute a chunk order on both exchanges.
         mode: "open" or "close"
 
-        OPEN: BUY on long_ex, SELL on short_ex
+        OPEN:  BUY on long_ex,  SELL on short_ex
         CLOSE: SELL on long_ex, BUY on short_ex
 
-        Returns filled amount (0 if failed).
+        Returns ChunkResult (filled, halt_required, halt_reason).
         """
         if mode == "open":
             long_side = "buy"
             short_side = "sell"
-            long_order_price = long_price * (1 + AGGRESSIVE_OFFSET)
-            short_order_price = short_price * (1 - AGGRESSIVE_OFFSET)
+            long_order_price = long_price * (Decimal("1") + AGGRESSIVE_OFFSET)
+            short_order_price = short_price * (Decimal("1") - AGGRESSIVE_OFFSET)
         else:
             long_side = "sell"
             short_side = "buy"
-            long_order_price = long_price * (1 - AGGRESSIVE_OFFSET)
-            short_order_price = short_price * (1 + AGGRESSIVE_OFFSET)
+            long_order_price = long_price * (Decimal("1") - AGGRESSIVE_OFFSET)
+            short_order_price = short_price * (Decimal("1") + AGGRESSIVE_OFFSET)
 
-        long_amount = float(self.long_ex.amount_to_precision(self.symbol, chunk_size))
-        short_amount = float(self.short_ex.amount_to_precision(self.symbol, chunk_size))
-        long_order_price = float(self.long_ex.price_to_precision(self.symbol, long_order_price))
-        short_order_price = float(self.short_ex.price_to_precision(self.symbol, short_order_price))
+        # Compute precision-adjusted amounts on each exchange then take minimum
+        long_amount_d = Decimal(
+            str(float(self.long_ex.amount_to_precision(self.symbol, float(chunk_size))))
+        )
+        short_amount_d = Decimal(
+            str(float(self.short_ex.amount_to_precision(self.symbol, float(chunk_size))))
+        )
+        min_amount = min(long_amount_d, short_amount_d)
+
+        if min_amount <= Decimal("0"):
+            logger.error(
+                "Precision-adjusted amount is zero or negative for %s on %s/%s: "
+                "long_amount=%s short_amount=%s chunk_size=%s",
+                self.symbol, self.long_ex.id, self.short_ex.id,
+                long_amount_d, short_amount_d, chunk_size,
+            )
+            return ChunkResult(filled=Decimal("0"), halt_required=False)
+
+        long_order_price_f = float(
+            self.long_ex.price_to_precision(self.symbol, float(long_order_price))
+        )
+        short_order_price_f = float(
+            self.short_ex.price_to_precision(self.symbol, float(short_order_price))
+        )
+        amount_f = float(min_amount)
+
+        logger.info(
+            "Placing %s chunk: symbol=%s mode=%s amount=%s "
+            "long_price=%s short_price=%s",
+            mode, self.symbol, mode, min_amount,
+            long_order_price_f, short_order_price_f,
+        )
 
         # Place both orders concurrently
         try:
             long_task = asyncio.create_task(
-                self.long_ex.create_order(self.symbol, "limit", long_side, long_amount, long_order_price)
+                asyncio.wait_for(
+                    self.long_ex.create_order(
+                        self.symbol, "limit", long_side, amount_f, long_order_price_f
+                    ),
+                    timeout=ORDER_TIMEOUT * 2,
+                )
             )
             short_task = asyncio.create_task(
-                self.short_ex.create_order(self.symbol, "limit", short_side, short_amount, short_order_price)
+                asyncio.wait_for(
+                    self.short_ex.create_order(
+                        self.symbol, "limit", short_side, amount_f, short_order_price_f
+                    ),
+                    timeout=ORDER_TIMEOUT * 2,
+                )
             )
-
-            long_order, short_order = await asyncio.gather(long_task, short_task, return_exceptions=True)
+            long_order, short_order = await asyncio.gather(
+                long_task, short_task, return_exceptions=True
+            )
         except Exception as e:
-            logger.error(f"Order placement failed: {e}")
+            logger.error("Order placement failed: symbol=%s error=%s", self.symbol, e)
             await self._notify(f"Order placement error: {e}")
-            return 0.0
+            return ChunkResult(filled=Decimal("0"), halt_required=False)
 
-        # Handle exceptions from gather
+        # Handle placement failures
         if isinstance(long_order, Exception) or isinstance(short_order, Exception):
-            await self._handle_placement_failure(long_order, short_order, long_side, short_side)
-            return 0.0
+            result = await self._handle_placement_failure(
+                long_order, short_order, long_side, short_side
+            )
+            if isinstance(result, ChunkResult):
+                return result
+            return ChunkResult(filled=Decimal("0"), halt_required=False)
+
+        logger.info(
+            "Orders placed: long_id=%s short_id=%s",
+            long_order["id"], short_order["id"],
+        )
 
         # Wait for BOTH fills in parallel
         (long_filled, long_complete), (short_filled, short_complete) = await asyncio.gather(
@@ -72,65 +162,174 @@ class OrderExecutor:
             self._wait_for_fill(self.short_ex, short_order["id"]),
         )
 
-        # Cancel incomplete orders and re-verify actual fill state.
+        logger.debug(
+            "Fill results: long_filled=%s long_complete=%s short_filled=%s short_complete=%s",
+            long_filled, long_complete, short_filled, short_complete,
+        )
+
+        # Cancel incomplete orders and re-verify actual fill state
         if not long_complete:
-            await self._cancel_safe(self.long_ex, long_order["id"])
+            await asyncio.sleep(0.5)  # Bybit async cancel processing delay
+            long_filled, long_complete = await self._cancel_and_verify(
+                self.long_ex, long_order["id"], long_side
+            )
             long_filled, long_complete = await self._verify_fill(self.long_ex, long_order["id"])
 
         if not short_complete:
-            await self._cancel_safe(self.short_ex, short_order["id"])
+            await asyncio.sleep(0.5)  # Bybit async cancel processing delay
+            short_filled, short_complete = await self._cancel_and_verify(
+                self.short_ex, short_order["id"], short_side
+            )
             short_filled, short_complete = await self._verify_fill(self.short_ex, short_order["id"])
 
         # Both fully filled
         if long_complete and short_complete:
             filled = min(long_filled, short_filled)
-            logger.info(f"Both legs filled: {filled} {self.symbol}")
-            return filled
+            logger.info("Both legs filled: filled=%s symbol=%s", filled, self.symbol)
+            return ChunkResult(filled=filled, halt_required=False)
 
         # Both zero
-        if long_filled == 0 and short_filled == 0:
+        if long_filled == Decimal("0") and short_filled == Decimal("0"):
             await self._notify("Both orders timed out -- cancelled.")
-            return 0.0
+            return ChunkResult(filled=Decimal("0"), halt_required=False)
 
-        # Unequal fills -- equalize
-        if long_filled != short_filled:
-            return await self._equalize_fills(
-                long_order, short_order, long_filled, short_filled,
-                long_complete, short_complete,
-                long_side, short_side, long_price, short_price, mode
+        # Unequal fills -- equalize or handle leg-out
+        try:
+            if long_filled != short_filled:
+                filled = await self._equalize_fills(
+                    long_order, short_order, long_filled, short_filled,
+                    long_complete, short_complete,
+                    long_side, short_side, long_price, short_price, mode,
+                )
+            else:
+                filled = long_filled
+            return ChunkResult(filled=filled, halt_required=False)
+
+        except FlattenOccurred as e:
+            logger.warning(
+                "FlattenOccurred during chunk execution: filled=%s symbol=%s",
+                e.filled, self.symbol,
+            )
+            return ChunkResult(
+                filled=Decimal("0"),
+                halt_required=True,
+                halt_reason=f"Leg-out: flatten filled {e.filled} tokens. Manual review required.",
+            )
+        except FlattenFailedError:
+            logger.error(
+                "FlattenFailedError during chunk execution: symbol=%s", self.symbol
+            )
+            return ChunkResult(
+                filled=Decimal("0"),
+                halt_required=True,
+                halt_reason="Flatten failed after retry. Manual intervention required!",
             )
 
-        # Both same partial amount
-        return long_filled
-
-    async def _wait_for_fill(self, exchange, order_id: str) -> Tuple[float, bool]:
+    async def _wait_for_fill(
+        self, exchange, order_id: str
+    ) -> Tuple[Decimal, bool]:
         """Wait for order to fill. Returns (filled_amount, fully_complete)."""
         fetch_params = {"acknowledged": True}  # required for Bybit
-        deadline = asyncio.get_event_loop().time() + ORDER_TIMEOUT
-        while asyncio.get_event_loop().time() < deadline:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ORDER_TIMEOUT
+        while loop.time() < deadline:
             try:
                 order = await exchange.fetch_order(order_id, self.symbol, fetch_params)
+                filled = Decimal(str(order.get("filled", 0) or 0))
+                logger.debug(
+                    "fill_check: order_id=%s exchange=%s status=%s filled=%s",
+                    order_id, exchange.id, order.get("status"), filled,
+                )
                 if order["status"] == "closed":
-                    return (order["filled"], True)
+                    return (filled, True)
                 if order["status"] == "canceled":
-                    return (order.get("filled", 0) or 0, False)
+                    return (filled, False)
             except Exception as e:
-                logger.warning(f"fetch_order error: {e}")
+                logger.warning(
+                    "fetch_order error: order_id=%s exchange=%s error=%s",
+                    order_id, exchange.id, e,
+                )
             await asyncio.sleep(0.3)
         # Timeout -- get final state
         try:
             order = await exchange.fetch_order(order_id, self.symbol, fetch_params)
-            return (order.get("filled", 0) or 0, order["status"] == "closed")
-        except Exception:
-            return (0, False)
+            filled = Decimal(str(order.get("filled", 0) or 0))
+            return (filled, order["status"] == "closed")
+        except Exception as e:
+            logger.warning(
+                "fetch_order final check failed: order_id=%s exchange=%s error=%s",
+                order_id, exchange.id, e,
+            )
+            return (Decimal("0"), False)
 
-    async def _equalize_fills(self, long_order, short_order, long_filled, short_filled,
-                               long_complete, short_complete,
-                               long_side, short_side, long_price, short_price, mode) -> float:
+    async def _cancel_and_verify(
+        self, exchange, order_id: str, side: str
+    ) -> Tuple[Decimal, bool]:
+        """Cancel order and poll until confirmed cancelled or closed.
+
+        Returns (filled, confirmed_cancelled).
+        """
+        logger.info(
+            "cancel_and_verify: order_id=%s exchange=%s side=%s",
+            order_id, exchange.id, side,
+        )
+        await self._cancel_safe(exchange, order_id, side)
+
+        for attempt in range(CANCEL_VERIFY_ATTEMPTS):
+            await asyncio.sleep(CANCEL_VERIFY_DELAY)
+            try:
+                order = await exchange.fetch_order(
+                    order_id, self.symbol, {"acknowledged": True}
+                )
+                filled = Decimal(str(order.get("filled", 0) or 0))
+                status = order.get("status")
+                logger.debug(
+                    "cancel_verify poll %d/%d: order_id=%s status=%s filled=%s",
+                    attempt + 1, CANCEL_VERIFY_ATTEMPTS, order_id, status, filled,
+                )
+                if status in ("cancelled", "canceled", "closed"):
+                    return (filled, True)
+                # Still open/partial -- retry cancel
+                if status in ("open", "partial"):
+                    await self._cancel_safe(exchange, order_id, side)
+            except Exception as e:
+                logger.warning(
+                    "cancel_verify fetch error: order_id=%s exchange=%s attempt=%d error=%s",
+                    order_id, exchange.id, attempt + 1, e,
+                )
+
+        logger.error(
+            "Could not confirm cancel for order %s on %s after %d attempts. "
+            "Skipping new order placement.",
+            order_id, exchange.id, CANCEL_VERIFY_ATTEMPTS,
+        )
+        # Try one last fetch to get any fill amount
+        try:
+            order = await exchange.fetch_order(
+                order_id, self.symbol, {"acknowledged": True}
+            )
+            filled = Decimal(str(order.get("filled", 0) or 0))
+        except Exception:
+            filled = Decimal("0")
+        return (filled, False)
+
+    async def _equalize_fills(
+        self,
+        long_order,
+        short_order,
+        long_filled: Decimal,
+        short_filled: Decimal,
+        long_complete: bool,
+        short_complete: bool,
+        long_side: str,
+        short_side: str,
+        long_price: Decimal,
+        short_price: Decimal,
+        mode: str,
+    ) -> Decimal:
         """Equalize fills when amounts differ between exchanges."""
         if long_filled > short_filled:
             more_exchange = self.long_ex
-            more_side = long_side
             less_exchange = self.short_ex
             less_order = short_order
             less_side = short_side
@@ -140,7 +339,6 @@ class OrderExecutor:
             less_complete = short_complete
         else:
             more_exchange = self.short_ex
-            more_side = short_side
             less_exchange = self.long_ex
             less_order = long_order
             less_side = long_side
@@ -150,61 +348,149 @@ class OrderExecutor:
             less_complete = long_complete
 
         if not less_complete:
-            await self._cancel_safe(less_exchange, less_order["id"])
-            try:
-                final_order = await less_exchange.fetch_order(
-                    less_order["id"], self.symbol, {"acknowledged": True}
-                )
-                less_filled = final_order.get("filled", 0) or 0
-            except Exception:
-                pass
+            filled_after_cancel, confirmed = await self._cancel_and_verify(
+                less_exchange, less_order["id"], less_side
+            )
+            await asyncio.sleep(0.5)  # Bybit async cancel processing delay
+            if confirmed:
+                try:
+                    final_order = await less_exchange.fetch_order(
+                        less_order["id"], self.symbol, {"acknowledged": True}
+                    )
+                    less_filled = Decimal(str(final_order.get("filled", 0) or 0))
+                except Exception as e:
+                    logger.warning(
+                        "equalize: fetch after cancel failed: order_id=%s exchange=%s error=%s",
+                        less_order["id"], less_exchange.id, e,
+                    )
+                    less_filled = filled_after_cancel
+            else:
+                less_filled = filled_after_cancel
 
         diff = more_filled - less_filled
-        if diff <= 0:
+        if diff <= Decimal("0"):
             return min(more_filled, less_filled)
 
-        if less_filled == 0:
+        if less_filled == Decimal("0"):
             return await self._handle_leg_out(
                 long_order, short_order, long_filled, short_filled,
-                long_side, short_side, long_price, short_price, mode
+                long_side, short_side, long_price, short_price, mode,
             )
 
-        await self._notify(f"Partial fill: equalizing {diff} tokens on {less_exchange.id}")
+        await self._notify(
+            f"Partial fill: equalizing {diff} tokens on {less_exchange.id}"
+        )
 
         if less_side == "buy":
-            eq_price = less_price * (1 + RETRY_OFFSET)
+            eq_price = less_price * (Decimal("1") + RETRY_OFFSET)
         else:
-            eq_price = less_price * (1 - RETRY_OFFSET)
+            eq_price = less_price * (Decimal("1") - RETRY_OFFSET)
 
-        diff_str = float(less_exchange.amount_to_precision(self.symbol, diff))
-        eq_price_str = float(less_exchange.price_to_precision(self.symbol, eq_price))
+        diff_f = float(less_exchange.amount_to_precision(self.symbol, float(diff)))
+        eq_price_f = float(less_exchange.price_to_precision(self.symbol, float(eq_price)))
 
         try:
-            eq_order = await less_exchange.create_order(
-                self.symbol, "limit", less_side, diff_str, eq_price_str
+            eq_order = await asyncio.wait_for(
+                less_exchange.create_order(
+                    self.symbol, "limit", less_side, diff_f, eq_price_f
+                ),
+                timeout=ORDER_TIMEOUT * 2,
             )
-            eq_filled, eq_complete = await self._wait_for_fill(less_exchange, eq_order["id"])
+            logger.info(
+                "equalize order placed: order_id=%s exchange=%s amount=%s price=%s",
+                eq_order["id"], less_exchange.id, diff_f, eq_price_f,
+            )
+            eq_filled, eq_complete = await self._wait_for_fill(
+                less_exchange, eq_order["id"]
+            )
 
-            if eq_filled > 0:
+            if eq_filled > Decimal("0"):
                 total_less = less_filled + eq_filled
                 result = min(more_filled, total_less)
                 if not eq_complete:
-                    await self._cancel_safe(less_exchange, eq_order["id"])
-                logger.info(f"Equalization succeeded: {result}")
+                    # Partial equalization fill -- try one more time for the remainder
+                    remaining_diff = more_filled - total_less
+                    if remaining_diff > Decimal("0"):
+                        await asyncio.sleep(0.5)
+                        eq_filled2, confirmed2 = await self._cancel_and_verify(
+                            less_exchange, eq_order["id"], less_side
+                        )
+                        total_less += eq_filled2
+                        remaining_after = more_filled - total_less
+                        if remaining_after > Decimal("0"):
+                            # Retry equalization for the remaining amount
+                            retry_f = float(
+                                less_exchange.amount_to_precision(
+                                    self.symbol, float(remaining_after)
+                                )
+                            )
+                            retry_price_f = float(
+                                less_exchange.price_to_precision(
+                                    self.symbol, float(eq_price)
+                                )
+                            )
+                            try:
+                                retry_order = await asyncio.wait_for(
+                                    less_exchange.create_order(
+                                        self.symbol, "limit", less_side,
+                                        retry_f, retry_price_f,
+                                    ),
+                                    timeout=ORDER_TIMEOUT * 2,
+                                )
+                                retry_filled, _ = await self._wait_for_fill(
+                                    less_exchange, retry_order["id"]
+                                )
+                                if retry_filled > Decimal("0"):
+                                    total_less += retry_filled
+                                else:
+                                    # Retry failed -- flatten the excess on more_exchange
+                                    await asyncio.sleep(0.5)
+                                    await self._cancel_and_verify(
+                                        less_exchange, retry_order["id"], less_side
+                                    )
+                                    await self._notify(
+                                        f"Equalization retry failed. Flattening extra "
+                                        f"{remaining_after} on {more_exchange.id}"
+                                    )
+                                    await self._flatten(more_exchange, less_side, remaining_after)
+                            except Exception as e:
+                                logger.error(
+                                    "equalize retry order failed: exchange=%s error=%s",
+                                    less_exchange.id, e,
+                                )
+                        result = min(more_filled, total_less)
+                    else:
+                        await self._cancel_safe(less_exchange, eq_order["id"], less_side)
+                logger.info("Equalization succeeded: result=%s", result)
                 return result
             else:
-                await self._cancel_safe(less_exchange, eq_order["id"])
+                await asyncio.sleep(0.5)
+                await self._cancel_and_verify(less_exchange, eq_order["id"], less_side)
         except Exception as e:
-            logger.error(f"Equalization order failed: {e}")
+            logger.error(
+                "Equalization order failed: exchange=%s error=%s", less_exchange.id, e
+            )
 
-        await self._notify(f"Equalization failed. Flattening extra {diff} on {more_exchange.id}")
-        await self._flatten(more_exchange, more_side, diff)
+        await self._notify(
+            f"Equalization failed. Flattening extra {diff} on {more_exchange.id}"
+        )
+        await self._flatten(more_exchange, less_side, diff)
         return less_filled
 
-    async def _handle_leg_out(self, long_order, short_order, long_filled, short_filled,
-                               long_side, short_side, long_price, short_price, mode) -> float:
+    async def _handle_leg_out(
+        self,
+        long_order,
+        short_order,
+        long_filled: Decimal,
+        short_filled: Decimal,
+        long_side: str,
+        short_side: str,
+        long_price: Decimal,
+        short_price: Decimal,
+        mode: str,
+    ) -> Decimal:
         """Handle when one leg fills but the other has zero."""
-        if long_filled > 0 and short_filled == 0:
+        if long_filled > Decimal("0") and short_filled == Decimal("0"):
             filled_exchange = self.long_ex
             filled_side = long_side
             filled_amount = long_filled
@@ -212,7 +498,7 @@ class OrderExecutor:
             unfilled_order = short_order
             unfilled_side = short_side
             unfilled_price = short_price
-        elif short_filled > 0 and long_filled == 0:
+        elif short_filled > Decimal("0") and long_filled == Decimal("0"):
             filled_exchange = self.short_ex
             filled_side = short_side
             filled_amount = short_filled
@@ -221,12 +507,18 @@ class OrderExecutor:
             unfilled_side = long_side
             unfilled_price = long_price
         else:
-            await self._cancel_safe(self.long_ex, long_order["id"])
-            await self._cancel_safe(self.short_ex, short_order["id"])
+            await self._cancel_safe(self.long_ex, long_order["id"], long_side)
+            await self._cancel_safe(self.short_ex, short_order["id"], short_side)
             await self._notify("Both orders timed out -- cancelled.")
-            return 0.0
+            return Decimal("0")
 
-        await self._cancel_safe(unfilled_exchange, unfilled_order["id"])
+        logger.info(
+            "leg_out: cancelling unfilled leg on %s order_id=%s",
+            unfilled_exchange.id, unfilled_order["id"],
+        )
+        _, _ = await self._cancel_and_verify(
+            unfilled_exchange, unfilled_order["id"], unfilled_side
+        )
 
         retry_filled = await self._retry_wider(
             unfilled_exchange, unfilled_side, unfilled_price, filled_amount, mode
@@ -234,88 +526,321 @@ class OrderExecutor:
 
         if retry_filled:
             filled = min(filled_amount, retry_filled)
-            logger.info(f"Retry succeeded, filled: {filled}")
+            logger.info("Retry succeeded, filled: %s", filled)
             return filled
 
         await self._flatten(filled_exchange, filled_side, filled_amount)
-        return 0.0
+        return Decimal("0")
 
-    async def _retry_wider(self, exchange, side, ref_price, amount, mode) -> float | None:
+    async def _retry_wider(
+        self,
+        exchange,
+        side: str,
+        ref_price: Decimal,
+        amount: Decimal,
+        mode: str,
+    ) -> Decimal | None:
         """Retry order with wider offset."""
         if side == "buy":
-            price = ref_price * (1 + RETRY_OFFSET)
+            price = ref_price * (Decimal("1") + RETRY_OFFSET)
         else:
-            price = ref_price * (1 - RETRY_OFFSET)
+            price = ref_price * (Decimal("1") - RETRY_OFFSET)
 
-        amount = float(exchange.amount_to_precision(self.symbol, amount))
-        price = float(exchange.price_to_precision(self.symbol, price))
+        amount_f = float(exchange.amount_to_precision(self.symbol, float(amount)))
+        price_f = float(exchange.price_to_precision(self.symbol, float(price)))
+
+        logger.info(
+            "retry_wider: exchange=%s side=%s amount=%s price=%s",
+            exchange.id, side, amount_f, price_f,
+        )
 
         try:
-            order = await exchange.create_order(self.symbol, "limit", side, amount, price)
+            order = await asyncio.wait_for(
+                exchange.create_order(self.symbol, "limit", side, amount_f, price_f),
+                timeout=ORDER_TIMEOUT * 2,
+            )
             filled, complete = await self._wait_for_fill(exchange, order["id"])
-            if filled > 0:
+            if filled > Decimal("0"):
                 if not complete:
-                    await self._cancel_safe(exchange, order["id"])
+                    await self._cancel_safe(exchange, order["id"], side)
                 return filled
-            await self._cancel_safe(exchange, order["id"])
+            await asyncio.sleep(0.5)
+            await self._cancel_and_verify(exchange, order["id"], side)
         except Exception as e:
-            logger.error(f"Retry order failed: {e}")
+            logger.error(
+                "Retry order failed: exchange=%s side=%s error=%s", exchange.id, side, e
+            )
 
         return None
 
-    async def _flatten(self, exchange, side, amount) -> None:
-        """Close a filled leg by placing opposite order at market-crossing price."""
+    async def _flatten(self, exchange, side: str, amount: Decimal) -> None:
+        """Close a filled leg by placing opposite order at market-crossing price.
+
+        Never returns normally -- raises FlattenOccurred or FlattenFailedError.
+        """
         opposite = "sell" if side == "buy" else "buy"
-        await self._notify(f"LEG-OUT: Flattening {amount} on {exchange.id} ({opposite})")
+        logger.warning(
+            "FLATTEN: exchange=%s side=%s amount=%s opposite=%s",
+            exchange.id, side, amount, opposite,
+        )
+        await self._notify(
+            f"LEG-OUT: Flattening {amount} on {exchange.id} ({opposite})"
+        )
         try:
             ticker = await exchange.fetch_ticker(self.symbol)
-            price = ticker["last"]
+            last_price = Decimal(str(ticker["last"]))
             if opposite == "buy":
-                price = price * (1 + RETRY_OFFSET)
+                price = last_price * (Decimal("1") + RETRY_OFFSET)
             else:
-                price = price * (1 - RETRY_OFFSET)
-            amount = float(exchange.amount_to_precision(self.symbol, amount))
-            price = float(exchange.price_to_precision(self.symbol, price))
-            await exchange.create_order(self.symbol, "limit", opposite, amount, price)
-        except Exception as e:
-            logger.error(f"FLATTEN FAILED: {e}")
-            await self._notify(f"FLATTEN FAILED on {exchange.id}: {e}. Manual intervention needed!")
+                price = last_price * (Decimal("1") - RETRY_OFFSET)
 
-    async def _verify_fill(self, exchange, order_id: str) -> Tuple[float, bool]:
+            amount_f = float(exchange.amount_to_precision(self.symbol, float(amount)))
+            price_f = float(exchange.price_to_precision(self.symbol, float(price)))
+
+            # Signal flatten starting to state_callback
+            if self.state_callback:
+                await self.state_callback(None, exchange.id)
+
+            order = await asyncio.wait_for(
+                exchange.create_order(self.symbol, "limit", opposite, amount_f, price_f),
+                timeout=ORDER_TIMEOUT * 2,
+            )
+
+            # Persist flatten order ID so reconciliation can check on restart
+            if self.state_callback:
+                await self.state_callback(order["id"], exchange.id)
+
+            logger.warning(
+                "flatten order placed: order_id=%s exchange=%s amount=%s price=%s",
+                order["id"], exchange.id, amount_f, price_f,
+            )
+
+            filled, _ = await self._wait_for_fill(exchange, order["id"])
+            filled = Decimal(str(filled)) if not isinstance(filled, Decimal) else filled
+
+            if filled > Decimal("0"):
+                logger.warning(
+                    "flatten filled: order_id=%s exchange=%s filled=%s",
+                    order["id"], exchange.id, filled,
+                )
+                raise FlattenOccurred(filled)
+
+            # Zero fill -- cancel and retry once
+            await asyncio.sleep(0.5)
+            await self._cancel_and_verify(exchange, order["id"], opposite)
+
+            # Retry with same RETRY_OFFSET
+            logger.warning(
+                "flatten retry: exchange=%s amount=%s price=%s", exchange.id, amount_f, price_f
+            )
+            retry_order = await asyncio.wait_for(
+                exchange.create_order(self.symbol, "limit", opposite, amount_f, price_f),
+                timeout=ORDER_TIMEOUT * 2,
+            )
+            if self.state_callback:
+                await self.state_callback(retry_order["id"], exchange.id)
+
+            retry_filled, _ = await self._wait_for_fill(exchange, retry_order["id"])
+            retry_filled = (
+                Decimal(str(retry_filled))
+                if not isinstance(retry_filled, Decimal)
+                else retry_filled
+            )
+
+            if retry_filled > Decimal("0"):
+                logger.warning(
+                    "flatten retry filled: order_id=%s exchange=%s filled=%s",
+                    retry_order["id"], exchange.id, retry_filled,
+                )
+                raise FlattenOccurred(retry_filled)
+
+            # Both attempts failed
+            await asyncio.sleep(0.5)
+            await self._cancel_and_verify(exchange, retry_order["id"], opposite)
+            logger.error(
+                "FLATTEN FAILED: exchange=%s amount=%s. Manual intervention required!",
+                exchange.id, amount,
+            )
+            await self._notify(
+                f"FLATTEN FAILED on {exchange.id}: both attempts zero fill. "
+                f"Manual intervention needed!"
+            )
+            raise FlattenFailedError
+
+        except (FlattenOccurred, FlattenFailedError):
+            raise
+        except Exception as e:
+            logger.error("FLATTEN ERROR: exchange=%s error=%s", exchange.id, e)
+            await self._notify(
+                f"FLATTEN FAILED on {exchange.id}: {e}. Manual intervention needed!"
+            )
+            raise FlattenFailedError from e
+
+    async def _verify_fill(self, exchange, order_id: str) -> Tuple[Decimal, bool]:
         """Re-fetch order after cancellation to get actual fill state."""
         try:
-            order = await exchange.fetch_order(order_id, self.symbol, {"acknowledged": True})
-            filled = order.get("filled", 0) or 0
+            order = await exchange.fetch_order(
+                order_id, self.symbol, {"acknowledged": True}
+            )
+            filled = Decimal(str(order.get("filled", 0) or 0))
             complete = order.get("status") == "closed"
-            if filled > 0:
-                logger.info(f"Order {order_id} on {exchange.id}: actual filled={filled}, status={order['status']}")
+            if filled > Decimal("0"):
+                logger.info(
+                    "verify_fill: order_id=%s exchange=%s filled=%s status=%s",
+                    order_id, exchange.id, filled, order.get("status"),
+                )
             return (filled, complete)
         except Exception as e:
-            logger.warning(f"Failed to verify order {order_id}: {e}")
-            return (0, False)
+            logger.warning(
+                "verify_fill failed: order_id=%s exchange=%s error=%s",
+                order_id, exchange.id, e,
+            )
+            return (Decimal("0"), False)
 
-    async def _cancel_safe(self, exchange, order_id: str) -> None:
+    async def _cancel_safe(self, exchange, order_id: str, side: str) -> None:
+        """Send cancel request. Best-effort -- logs errors but does not raise."""
+        logger.info(
+            "cancel_safe: order_id=%s exchange=%s side=%s", order_id, exchange.id, side
+        )
         try:
-            await exchange.cancel_order(order_id, self.symbol)
-        except Exception:
-            pass
+            if exchange.id == "phemex":
+                params = {"posSide": "Long" if side == "buy" else "Short"}
+                await exchange.cancel_order(order_id, self.symbol, params)
+            else:
+                await exchange.cancel_order(order_id, self.symbol)
+        except Exception as e:
+            err_str = str(e).lower()
+            if "already" in err_str or "filled" in err_str or "not found" in err_str:
+                logger.debug(
+                    "cancel_safe: order already filled/cancelled: "
+                    "order_id=%s exchange=%s error=%s",
+                    order_id, exchange.id, e,
+                )
+            else:
+                logger.warning(
+                    "cancel_safe error: order_id=%s exchange=%s error_type=%s error=%s",
+                    order_id, exchange.id, type(e).__name__, e,
+                )
 
-    async def _handle_placement_failure(self, long_result, short_result, long_side, short_side) -> None:
-        """Handle when one order placement throws."""
+    async def _handle_placement_failure(
+        self,
+        long_result,
+        short_result,
+        long_side: str,
+        short_side: str,
+    ) -> ChunkResult | None:
+        """Handle when one or both order placements throw exceptions.
+
+        Returns ChunkResult with halt_required=True if flatten was triggered,
+        None if no position exposure (both failed or zero fill).
+        """
         if isinstance(long_result, Exception) and isinstance(short_result, Exception):
-            await self._notify(f"Both orders failed:\nLong: {long_result}\nShort: {short_result}")
-            return
+            await self._notify(
+                f"Both orders failed:\nLong: {long_result}\nShort: {short_result}"
+            )
+            return None
 
         if isinstance(long_result, Exception):
-            await self._cancel_safe(self.short_ex, short_result["id"])
-            await self._notify(f"Long order failed: {long_result}. Short cancelled.")
+            failed_exc = long_result
+            failed_exchange_id = self.long_ex.id
+            success_exchange = self.short_ex
+            success_order = short_result
+            success_side = short_side
         else:
-            await self._cancel_safe(self.long_ex, long_result["id"])
-            await self._notify(f"Short order failed: {short_result}. Long cancelled.")
+            failed_exc = short_result
+            failed_exchange_id = self.short_ex.id
+            success_exchange = self.long_ex
+            success_order = long_result
+            success_side = long_side
+
+        is_margin = self._is_margin_error(failed_exc)
+
+        # Verify actual fill on the successful leg before deciding action
+        filled, _ = await self._verify_fill(success_exchange, success_order["id"])
+
+        if filled > Decimal("0"):
+            # Successful leg has a fill -- must flatten it
+            action = "Flatten" if is_margin else "Cancel+flatten"
+            await self._notify(
+                f"{'Margin insufficient' if is_margin else 'Leg failed'} on "
+                f"{failed_exchange_id}. {action} {filled} on {success_exchange.id}."
+            )
+            try:
+                await self._flatten(success_exchange, success_side, filled)
+            except FlattenOccurred as e:
+                return ChunkResult(
+                    filled=Decimal("0"),
+                    halt_required=True,
+                    halt_reason=(
+                        f"Margin error on {failed_exchange_id}: flatten filled "
+                        f"{e.filled} tokens. Manual review required."
+                    ),
+                )
+            except FlattenFailedError:
+                return ChunkResult(
+                    filled=Decimal("0"),
+                    halt_required=True,
+                    halt_reason=(
+                        f"CRITICAL: Margin error on {failed_exchange_id} + "
+                        f"flatten failed. Manual intervention required!"
+                    ),
+                )
+        else:
+            # Zero fill -- safe to cancel
+            await self._cancel_safe(success_exchange, success_order["id"], success_side)
+            if is_margin:
+                await self._notify(
+                    f"Margin insufficient on {failed_exchange_id}. "
+                    f"Other leg cancelled (zero fill)."
+                )
+
+        return None
+
+    def _is_margin_error(self, exc: Exception) -> bool:
+        """Return True if exception indicates insufficient margin."""
+        MARGIN_ERROR_CODES = {"110007", "110012", "110014", "110006", "11001"}
+        MARGIN_ERROR_STRINGS = [
+            "TE_NO_ENOUGH_AVAILABLE_BALANCE",
+            "insufficient margin",
+            "not enough margin",
+            "Insufficient balance",
+            "Available balance is insufficient",
+            "Insufficient available balance",
+            "ReduceOnly",
+        ]
+        msg = str(exc)
+        for code in MARGIN_ERROR_CODES:
+            if code in msg:
+                return True
+        return any(s.lower() in msg.lower() for s in MARGIN_ERROR_STRINGS)
 
     async def _notify(self, message: str) -> None:
-        if self.notify:
+        """Send notification with retry. On total failure, append to logs/alerts.log."""
+        if not self.notify:
+            return
+        for attempt in range(3):
             try:
                 await self.notify(message)
-            except Exception:
-                pass
+                return
+            except Exception as e:
+                logger.warning(
+                    "notify attempt %d/3 failed: error=%s", attempt + 1, e
+                )
+                if attempt < 2:
+                    await asyncio.sleep(5)
+        # All attempts failed -- write to file fallback
+        self._write_alert_fallback(message)
+
+    def _write_alert_fallback(self, message: str) -> None:
+        """Write alert to logs/alerts.log when Telegram is unavailable."""
+        try:
+            logs_dir = Path(__file__).parent.parent.parent / "logs"
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            alert_file = logs_dir / "alerts.log"
+            timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            with open(alert_file, "a", encoding="utf-8") as f:
+                f.write(f"[{timestamp}] ALERT: {message}\n")
+        except Exception as write_err:
+            # Last resort -- stderr only
+            import sys
+            print(f"ALERT FALLBACK FAILED: {write_err}. Original: {message}", file=sys.stderr)

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes,
@@ -85,10 +87,10 @@ async def select_short(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def enter_total(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        val = float(update.message.text.strip().replace(",", "."))
-        if val <= 0:
+        val = Decimal(update.message.text.strip().replace(",", "."))
+        if val <= Decimal("0"):
             raise ValueError
-    except ValueError:
+    except (ValueError, Exception):
         await update.message.reply_text("Invalid number. Enter total size (tokens):")
         return TOTAL_SIZE
     context.user_data["open_total"] = val
@@ -98,10 +100,10 @@ async def enter_total(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def enter_chunk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        val = float(update.message.text.strip().replace(",", "."))
-        if val <= 0:
+        val = Decimal(update.message.text.strip().replace(",", "."))
+        if val <= Decimal("0"):
             raise ValueError
-    except ValueError:
+    except (ValueError, Exception):
         await update.message.reply_text("Invalid number. Enter chunk size:")
         return CHUNK_SIZE
     context.user_data["open_chunk"] = val
@@ -111,13 +113,13 @@ async def enter_chunk(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def enter_spread(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        val = float(update.message.text.strip().replace(",", "."))
-    except ValueError:
+        val = Decimal(update.message.text.strip().replace(",", "."))
+    except Exception:
         await update.message.reply_text("Invalid number. Enter target spread (%):")
         return TARGET_SPREAD
     context.user_data["open_spread"] = val
     await update.message.reply_text(
-        "Start time? (e.g. `18:00:00.5` or `now`):", parse_mode="Markdown"
+        "Start time in UTC (e.g. `18:00:00.5` or `now`):", parse_mode="Markdown"
     )
     return START_TIME
 
@@ -134,7 +136,7 @@ async def enter_start_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["open_start_time"] = start_time
 
     d = context.user_data
-    time_display = start_time.strftime("%H:%M:%S.%f")[:-5] if start_time else "now"
+    time_display = (start_time.strftime("%H:%M:%S.%f")[:-5] + " UTC") if start_time else "now"
     summary = (
         f"Open Position Summary\n\n"
         f"Pair: `{from_futures_symbol(d['open_pair'])}`\n"
@@ -195,7 +197,8 @@ async def _start_open_engine(context, d, chat_id, query_edit=None):
     )
     state_store = context.bot_data["state_store"]
     existing = state_store.load(d["open_pair"])
-    base_position = existing.get("position_total", 0.0) if existing else 0.0
+    raw_base = existing.get("position_total", "0") if existing else "0"
+    base_position = Decimal(str(raw_base))
 
     state = OperationState(config=config, base_position=base_position)
 
@@ -213,12 +216,16 @@ async def _start_open_engine(context, d, chat_id, query_edit=None):
 
     from src.strategy.arbitrage import ArbitrageEngine
 
+    async def cleanup():
+        context.bot_data["engines"].pop(symbol, None)
+
     engine = ArbitrageEngine(
         state=state,
         long_exchange=manager.get(d["open_long"]),
         short_exchange=manager.get(d["open_short"]),
         state_store=context.bot_data["state_store"],
         notify_callback=notify,
+        cleanup_callback=cleanup,
     )
 
     context.bot_data["engines"][symbol] = engine

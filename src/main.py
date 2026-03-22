@@ -1,19 +1,22 @@
 import logging
-from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from src.bot.telegram_bot import create_app
 
 log_dir = Path(__file__).parent.parent / "logs"
 log_dir.mkdir(exist_ok=True)
-log_filename = log_dir / f"bot_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.log"
+
+file_handler = RotatingFileHandler(
+    log_dir / "bot.log", maxBytes=10_000_000, backupCount=4, encoding="utf-8"
+)
 
 logging.basicConfig(
     format="%(asctime)s.%(msecs)03d [%(levelname)s] %(name)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
     level=logging.INFO,
     handlers=[
-        logging.FileHandler(log_filename),
+        file_handler,
         logging.StreamHandler(),
     ],
 )

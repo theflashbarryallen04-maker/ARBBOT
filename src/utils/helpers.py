@@ -1,3 +1,8 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+
 def to_futures_symbol(pair: str) -> str:
     """Convert user input like 'btc/usdt' to ccxt futures format 'BTC/USDT:USDT'."""
     pair = pair.strip().upper()
@@ -12,14 +17,14 @@ def from_futures_symbol(symbol: str) -> str:
 
 
 def parse_start_time(text: str):
-    """Parse time string like '18:00:00.5' or 'now'. Returns datetime or None."""
-    from datetime import datetime, timedelta
+    """Parse time string like '18:00:00.5' or 'now'. Returns UTC-aware datetime or None."""
+    from datetime import datetime, timedelta, timezone
 
     text = text.strip().lower()
     if text == "now":
         return None
 
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     parts = text.split(":")
     if len(parts) < 2:
         raise ValueError("Invalid format")
@@ -33,20 +38,26 @@ def parse_start_time(text: str):
     sec_int = int(seconds)
     microsecond = int((seconds - sec_int) * 1_000_000)
 
-    target = now.replace(hour=hours, minute=minutes, second=sec_int, microsecond=microsecond)
+    # Build UTC-aware target datetime
+    target = now.replace(
+        hour=hours, minute=minutes, second=sec_int, microsecond=microsecond
+    )
     if target <= now:
         target += timedelta(days=1)
 
     return target
 
 
-def format_spread(spread: float) -> str:
-    return f"{spread:.4f}%"
+def format_spread(spread: Decimal | float) -> str:
+    return f"{float(spread):.4f}%"
 
-def format_price(price: float) -> str:
-    if price >= 1:
-        return f"{price:.2f}"
-    return f"{price:.8f}"
 
-def format_size(size: float) -> str:
-    return f"{size:.4f}"
+def format_price(price: Decimal | float) -> str:
+    p = float(price)
+    if p >= 1:
+        return f"{p:.2f}"
+    return f"{p:.8f}"
+
+
+def format_size(size: Decimal | float) -> str:
+    return f"{float(size):.4f}"

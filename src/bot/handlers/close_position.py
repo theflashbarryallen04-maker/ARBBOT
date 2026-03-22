@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes,
@@ -39,7 +41,8 @@ async def close_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     buttons = []
     for symbol, s in available.items():
-        pos_total = s.get("position_total", s["total_size"] - s.get("filled_total", 0))
+        raw = s.get("position_total") or s.get("total_size", "0")
+        pos_total = Decimal(str(raw))
         buttons.append([InlineKeyboardButton(
             f"{from_futures_symbol(symbol)} ({pos_total:.4f} tokens)",
             callback_data=f"close_sym:{symbol}",
@@ -78,7 +81,8 @@ async def select_symbol(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         context.user_data["close_symbols"] = [choice]
         context.user_data["close_states"] = {choice: saved}
-        pos_total = saved.get("position_total", saved["total_size"] - saved.get("filled_total", 0))
+        raw = saved.get("position_total") or saved.get("total_size", "0")
+        pos_total = Decimal(str(raw))
         await query.edit_message_text(
             f"Closing: `{from_futures_symbol(choice)}`\n"
             f"Position: {pos_total:.4f} tokens\n\n"
@@ -90,15 +94,15 @@ async def select_symbol(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def enter_chunk(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        val = float(update.message.text.strip().replace(",", "."))
-        if val <= 0:
+        val = Decimal(update.message.text.strip().replace(",", "."))
+        if val <= Decimal("0"):
             raise ValueError
-    except ValueError:
+    except (ValueError, Exception):
         await update.message.reply_text("Invalid number. Enter chunk size:")
         return CHUNK_SIZE
     context.user_data["close_chunk"] = val
     await update.message.reply_text(
-        "Start time? (e.g. `19:00:00.5` or `now`):", parse_mode="Markdown"
+        "Start time in UTC (e.g. `19:00:00.5` or `now`):", parse_mode="Markdown"
     )
     return START_TIME
 
@@ -120,12 +124,14 @@ async def enter_start_time(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     lines = ["Close Summary\n"]
     for symbol, saved in states.items():
-        pos_total = saved.get("position_total", saved["total_size"] - saved.get("filled_total", 0))
+        raw = saved.get("position_total") or saved.get("total_size", "0")
+        pos_total = Decimal(str(raw))
         lines.append(
             f"`{from_futures_symbol(symbol)}`: {pos_total:.4f} tokens"
         )
     lines.append(f"\nChunk: {chunk_val} tokens")
-    lines.append(f"Start time: {time_display}")
+    time_display_utc = (time_display + " UTC") if time_display and time_display != "now" else time_display
+    lines.append(f"Start time: {time_display_utc}")
     lines.append("\nConfirm?")
 
     buttons = [[
@@ -145,14 +151,26 @@ async def _start_close_engines(context, symbols, states, chunk_size, chat_id):
     for symbol in symbols:
         saved = states[symbol]
 
-        pos_total = saved.get("position_total", saved["total_size"] - saved.get("filled_total", 0))
+        raw = saved.get("position_total") or saved.get("total_size", "0")
+        pos_total = Decimal(str(raw))
+
+        if pos_total <= Decimal("0"):
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=(
+                    f"Позиция в state равна 0 для {from_futures_symbol(symbol)}. "
+                    f"Закрывать нечего. Проверь позицию на бирже вручную."
+                ),
+            )
+            continue
+
         config = OperationConfig(
             symbol=saved["symbol"],
             long_exchange=saved["long_exchange"],
             short_exchange=saved["short_exchange"],
             total_size=pos_total,
-            chunk_size=chunk_size,
-            target_spread=0,  # not used in close mode
+            chunk_size=Decimal(str(chunk_size)),
+            target_spread=Decimal("0"),  # not used in close mode
             mode=Mode.CLOSE,
         )
         state = OperationState(config=config)
@@ -192,12 +210,22 @@ async def _start_close_engines(context, symbols, states, chunk_size, chat_id):
 
         from src.strategy.arbitrage import ArbitrageEngine
 
+        _sym = symbol  # capture for closure
+
+        async def _make_cleanup(s):
+            async def cleanup():
+                context.bot_data["engines"].pop(s, None)
+            return cleanup
+
+        cleanup_fn = await _make_cleanup(_sym)
+
         engine = ArbitrageEngine(
             state=state,
             long_exchange=manager.get(config.long_exchange),
             short_exchange=manager.get(config.short_exchange),
             state_store=context.bot_data["state_store"],
             notify_callback=notify_fn,
+            cleanup_callback=cleanup_fn,
         )
 
         context.bot_data["engines"][symbol] = engine

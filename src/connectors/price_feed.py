@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import time
 import logging
+import time
+from decimal import Decimal
 
 logger = logging.getLogger(__name__)
 
@@ -10,10 +11,15 @@ logger = logging.getLogger(__name__)
 class PriceFeed:
     """Streams prices via ccxt.pro watch_ticker with one-time REST fallback."""
 
-    def __init__(self, exchange, symbol: str, price_event: asyncio.Event | None = None):
+    def __init__(
+        self,
+        exchange,
+        symbol: str,
+        price_event: asyncio.Event | None = None,
+    ) -> None:
         self.exchange = exchange
         self.symbol = symbol
-        self.last_price: float | None = None
+        self.last_price: Decimal | None = None
         self.last_update: float = 0
         self._task: asyncio.Task | None = None
         self._running = False
@@ -36,7 +42,8 @@ class PriceFeed:
             self._task = None
 
     def _on_price(self, price: float) -> None:
-        self.last_price = price
+        # Convert at CCXT boundary -- internal representation is always Decimal
+        self.last_price = Decimal(str(price))
         self.last_update = time.time()
         if self._price_event:
             self._price_event.set()
@@ -54,7 +61,9 @@ class PriceFeed:
                     ticker = await self.exchange.fetch_ticker(self.symbol)
                     self._on_price(ticker["last"])
                 except Exception as rest_e:
-                    logger.error(f"REST fallback also failed ({self.exchange.id}): {rest_e}")
+                    logger.error(
+                        f"REST fallback also failed ({self.exchange.id}): {rest_e}"
+                    )
                 await asyncio.sleep(1)
 
     async def _stream_ws(self) -> None:
