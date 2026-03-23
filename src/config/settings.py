@@ -10,6 +10,7 @@ TELEGRAM_USER_ID: int = int(os.getenv("TELEGRAM_USER_ID", "0"))
 
 DATA_DIR: Path = Path(__file__).parent.parent.parent / "data"
 STATE_FILE: Path = DATA_DIR / "state.json"
+SCHEDULE_FILE: Path = DATA_DIR / "scheduled_tasks.json"
 
 # Exchange API keys from .env
 EXCHANGE_KEYS: dict = {}
