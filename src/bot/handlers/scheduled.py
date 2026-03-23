@@ -26,9 +26,9 @@ async def scheduled_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         symbol = t.params.get("symbol", "?")
         display = from_futures_symbol(symbol) if "/" in symbol else symbol
         time_str = t.start_time.strftime("%H:%M:%S.%f")[:-5]  # show to 0.1s
-        lines.append(f"- {t.action.upper()} `{display}` at {time_str}")
+        lines.append(f"- {t.action.upper()} `{display}` at {time_str} UTC")
         buttons.append([InlineKeyboardButton(
-            f"Cancel: {t.action.upper()} {display} at {time_str}",
+            f"Cancel: {t.action.upper()} {display} at {time_str} UTC",
             callback_data=f"cancel_sched:{t.task_id}",
         )])
     buttons.append([InlineKeyboardButton("Cancel All", callback_data="cancel_sched:__ALL__")])

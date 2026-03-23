@@ -30,7 +30,14 @@ async def stop_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Multiple — show picker + "Stop All"
     buttons = []
     for symbol in sorted(running.keys()):
-        buttons.append([InlineKeyboardButton(from_futures_symbol(symbol), callback_data=f"stop:{symbol}")])
+        engine = running[symbol]
+        state = engine.state
+        pct = float(state.progress_pct)
+        label = (
+            f"{from_futures_symbol(symbol)} — "
+            f"{pct:.0f}% ({state.filled_total:.4f}/{state.config.total_size:.4f})"
+        )
+        buttons.append([InlineKeyboardButton(label, callback_data=f"stop:{symbol}")])
     buttons.append([InlineKeyboardButton("Stop All", callback_data="stop:__ALL__")])
 
     await update.message.reply_text(

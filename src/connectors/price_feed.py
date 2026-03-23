@@ -59,14 +59,14 @@ class PriceFeed:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.warning(f"WS error ({self.exchange.id}): {e}")
+                logger.warning("WS error (%s): %s", self.exchange.id, e)
                 # One-time REST fallback
                 try:
                     ticker = await self.exchange.fetch_ticker(self.symbol)
                     self._on_price(ticker["last"])
                 except Exception as rest_e:
                     logger.error(
-                        f"REST fallback also failed ({self.exchange.id}): {rest_e}"
+                        "REST fallback also failed (%s): %s", self.exchange.id, rest_e
                     )
                 await asyncio.sleep(1)
 

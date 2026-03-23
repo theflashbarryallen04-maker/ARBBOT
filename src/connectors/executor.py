@@ -585,8 +585,10 @@ class OrderExecutor:
             "FLATTEN: exchange=%s side=%s amount=%s opposite=%s",
             exchange.id, side, amount, opposite,
         )
+        from src.utils.helpers import EXCHANGE_NAMES
         await self._notify(
-            f"LEG-OUT: Flattening {amount} on {exchange.id} ({opposite})"
+            f"LEG-OUT: Flattening {amount} on "
+            f"{EXCHANGE_NAMES.get(exchange.id, exchange.id)} ({opposite.upper()})"
         )
         try:
             ticker = await exchange.fetch_ticker(self.symbol)
@@ -737,8 +739,27 @@ class OrderExecutor:
         None if no position exposure (both failed or zero fill).
         """
         if isinstance(long_result, Exception) and isinstance(short_result, Exception):
+            from src.utils.helpers import EXCHANGE_NAMES
+            long_name = EXCHANGE_NAMES.get(self.long_ex.id, self.long_ex.id)
+            short_name = EXCHANGE_NAMES.get(self.short_ex.id, self.short_ex.id)
+            long_is_margin = self._is_margin_error(long_result)
+            short_is_margin = self._is_margin_error(short_result)
+            if long_is_margin and short_is_margin:
+                await self._notify(
+                    f"Insufficient balance on both exchanges.\n"
+                    f"{long_name}: {long_result}\n"
+                    f"{short_name}: {short_result}"
+                )
+                return ChunkResult(
+                    filled=Decimal("0"),
+                    halt_required=True,
+                    halt_reason=(
+                        f"Insufficient balance on {long_name} and {short_name}. "
+                        f"Top up and restart."
+                    ),
+                )
             await self._notify(
-                f"Both orders failed:\nLong: {long_result}\nShort: {short_result}"
+                f"Both orders failed:\n{long_name}: {long_result}\n{short_name}: {short_result}"
             )
             return None
 
@@ -755,6 +776,9 @@ class OrderExecutor:
             success_order = long_result
             success_side = long_side
 
+        from src.utils.helpers import EXCHANGE_NAMES
+        failed_name = EXCHANGE_NAMES.get(failed_exchange_id, failed_exchange_id)
+        success_name = EXCHANGE_NAMES.get(success_exchange.id, success_exchange.id)
         is_margin = self._is_margin_error(failed_exc)
 
         # Verify actual fill on the successful leg before deciding action
@@ -765,7 +789,7 @@ class OrderExecutor:
             action = "Flatten" if is_margin else "Cancel+flatten"
             await self._notify(
                 f"{'Margin insufficient' if is_margin else 'Leg failed'} on "
-                f"{failed_exchange_id}. {action} {filled} on {success_exchange.id}."
+                f"{failed_name}. {action} {filled} on {success_name}."
             )
             try:
                 await self._flatten(success_exchange, success_side, filled)
@@ -774,7 +798,7 @@ class OrderExecutor:
                     filled=Decimal("0"),
                     halt_required=True,
                     halt_reason=(
-                        f"Margin error on {failed_exchange_id}: flatten filled "
+                        f"Margin error on {failed_name}: flatten filled "
                         f"{e.filled} tokens. Manual review required."
                     ),
                 )
@@ -783,7 +807,7 @@ class OrderExecutor:
                     filled=Decimal("0"),
                     halt_required=True,
                     halt_reason=(
-                        f"CRITICAL: Margin error on {failed_exchange_id} + "
+                        f"CRITICAL: Margin error on {failed_name} + "
                         f"flatten failed. Manual intervention required!"
                     ),
                 )
@@ -792,7 +816,7 @@ class OrderExecutor:
             await self._cancel_safe(success_exchange, success_order["id"], success_side)
             if is_margin:
                 await self._notify(
-                    f"Margin insufficient on {failed_exchange_id}. "
+                    f"Margin insufficient on {failed_name}. "
                     f"Other leg cancelled (zero fill)."
                 )
 

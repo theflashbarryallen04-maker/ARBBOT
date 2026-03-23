@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from telegram import Update
 from telegram.ext import ContextTypes, CommandHandler
 from src.bot.middleware import authorized
@@ -14,6 +16,8 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     lines = ["Futures Balances\n"]
+    grand_total = Decimal("0")
+    grand_free = Decimal("0")
 
     for exchange_id, name in EXCHANGE_NAMES.items():
         keys = EXCHANGE_KEYS.get(exchange_id)
@@ -28,9 +32,11 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             balance = await ex.fetch_balance()
             usdt = balance.get("USDT", {})
-            total = usdt.get("total", 0) or 0
-            free = usdt.get("free", 0) or 0
-            used = usdt.get("used", 0) or 0
+            total = Decimal(str(usdt.get("total", 0) or 0))
+            free = Decimal(str(usdt.get("free", 0) or 0))
+            used = Decimal(str(usdt.get("used", 0) or 0))
+            grand_total += total
+            grand_free += free
             lines.append(
                 f"*{name}*:\n"
                 f"  Total: {format_price(total)} USDT\n"
@@ -39,6 +45,13 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
         except Exception as e:
             lines.append(f"*{name}*: Error - {e}")
+
+    if grand_total > Decimal("0"):
+        lines.append(
+            f"\n*Total across all exchanges:*\n"
+            f"  Total: {format_price(grand_total)} USDT\n"
+            f"  Free: {format_price(grand_free)} USDT"
+        )
 
     await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
 

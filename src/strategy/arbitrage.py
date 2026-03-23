@@ -309,13 +309,25 @@ class ArbitrageEngine:
                 await asyncio.sleep(1)
 
     async def _wait_for_prices(self) -> None:
-        """Wait until both price feeds have data."""
+        """Wait until both price feeds have data. Stops engine if timeout exceeded."""
+        from src.utils.helpers import EXCHANGE_NAMES
         await self._notify("Waiting for price data...")
+        deadline = asyncio.get_event_loop().time() + 20
         while self.state.is_running:
             if (
                 self.long_feed.last_price is not None
                 and self.short_feed.last_price is not None
             ):
+                return
+            if asyncio.get_event_loop().time() >= deadline:
+                missing = []
+                if self.long_feed.last_price is None:
+                    missing.append(EXCHANGE_NAMES.get(self.long_ex.id, self.long_ex.id))
+                if self.short_feed.last_price is None:
+                    missing.append(EXCHANGE_NAMES.get(self.short_ex.id, self.short_ex.id))
+                await self._halt(
+                    f"Price feed timeout: no data from {', '.join(missing)} after 20s"
+                )
                 return
             await asyncio.sleep(1)
 
@@ -348,7 +360,7 @@ class ArbitrageEngine:
             short_price = self.short_feed.last_price
 
             await self._notify(
-                f"Spread: {spread:.4f}% (max loss: {target}%)\n"
+                f"Spread: {spread:.4f}% (target: {target}%)\n"
                 f"Executing chunk: {chunk} tokens"
             )
 
@@ -365,7 +377,7 @@ class ArbitrageEngine:
                 self.state.filled_total += result.filled
                 self.state_store.save(self.state.config.symbol, self.state.to_dict())
                 await self._notify(
-                    f"Filled: {result.filled} | "
+                    f"Opened: {result.filled} | "
                     f"Progress: {self.state.filled_total}/{self.state.config.total_size} "
                     f"({self.state.progress_pct:.1f}%)"
                 )

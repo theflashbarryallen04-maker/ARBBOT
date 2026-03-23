@@ -24,9 +24,11 @@ async def reconcile(
     symbol: str,
 ) -> ReconciliationReport:
     """Fetch account state from both exchanges and return a reconciliation report."""
+    from src.utils.helpers import EXCHANGE_NAMES
     report = ReconciliationReport()
 
     for ex in [long_exchange, short_exchange]:
+        name = EXCHANGE_NAMES.get(ex.id, ex.id)
         try:
             # Fetch positions
             try:
@@ -42,11 +44,11 @@ async def reconcile(
                 ]
                 if report.open_positions[ex.id]:
                     report.warnings.append(
-                        f"Found {len(report.open_positions[ex.id])} open position(s) on {ex.id}"
+                        f"Found {len(report.open_positions[ex.id])} open position(s) on {name}"
                     )
             except Exception as e:
                 logger.warning("Could not fetch positions from %s: %s", ex.id, e)
-                report.warnings.append(f"Could not fetch positions from {ex.id}: {e}")
+                report.warnings.append(f"Could not fetch positions from {name}: {e}")
                 positions = []
                 report.open_positions[ex.id] = []
 
@@ -61,7 +63,7 @@ async def reconcile(
                 except Exception as e:
                     logger.warning("Could not fetch Bybit account info: %s", e)
                     report.warnings.append(
-                        f"Could not verify Bybit margin mode: {e}"
+                        f"Could not verify {name} margin mode: {e}"
                     )
                     report.margin_modes[ex.id] = "unknown"
             else:
@@ -79,19 +81,19 @@ async def reconcile(
                 try:
                     await ex.set_margin_mode("cross", symbol)
                     report.warnings.append(
-                        f"Switched {ex.id} from isolated to cross margin"
+                        f"Switched {name} from isolated to cross margin"
                     )
                     report.margin_modes[ex.id] = "cross"
                     logger.info("Switched %s to cross margin", ex.id)
                 except Exception as e:
                     if report.open_positions.get(ex.id):
                         report.errors.append(
-                            f"{ex.id} is in isolated margin with open position. "
+                            f"{name} is in isolated margin with open position. "
                             f"Switch failed: {e}"
                         )
                     else:
                         report.warnings.append(
-                            f"Could not switch {ex.id} to cross margin: {e}"
+                            f"Could not switch {name} to cross margin: {e}"
                         )
 
             # Fetch balance
@@ -103,12 +105,12 @@ async def reconcile(
                 report.balances[ex.id] = usdt_free
                 if usdt_free < Decimal("100"):
                     report.warnings.append(
-                        f"Low balance on {ex.id}: {usdt_free} USDT"
+                        f"Low balance on {name}: {usdt_free} USDT"
                     )
             except Exception as e:
                 logger.warning("Could not fetch balance from %s: %s", ex.id, e)
                 report.warnings.append(
-                    f"Could not fetch balance from {ex.id}: {e}"
+                    f"Could not fetch balance from {name}: {e}"
                 )
 
             # Fetch open orders
@@ -122,27 +124,29 @@ async def reconcile(
                 report.open_orders[ex.id] = orders
                 if orders:
                     report.warnings.append(
-                        f"Found {len(orders)} open order(s) on {ex.id}"
+                        f"Found {len(orders)} open order(s) on {name}"
                     )
             except Exception as e:
                 logger.warning("Could not fetch open orders from %s: %s", ex.id, e)
                 report.warnings.append(
-                    f"Could not fetch open orders from {ex.id}: {e}"
+                    f"Could not fetch open orders from {name}: {e}"
                 )
 
         except Exception as e:
             logger.error("Reconciliation failed for %s: %s", ex.id, e)
-            report.warnings.append(f"Reconciliation error on {ex.id}: {e}")
+            report.warnings.append(f"Reconciliation error on {name}: {e}")
 
     return report
 
 
 def format_report(report: ReconciliationReport) -> str:
     """Format reconciliation report for Telegram notification."""
+    from src.utils.helpers import EXCHANGE_NAMES
     lines = ["Reconciliation Report:"]
     for ex_id, mode in report.margin_modes.items():
+        name = EXCHANGE_NAMES.get(ex_id, ex_id)
         balance = report.balances.get(ex_id, "?")
-        lines.append(f"  {ex_id}: margin={mode}, balance={balance} USDT")
+        lines.append(f"  {name}: margin={mode}, balance={balance} USDT")
     if report.warnings:
         lines.append("Warnings:")
         for w in report.warnings:
