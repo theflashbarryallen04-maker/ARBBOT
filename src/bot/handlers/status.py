@@ -1,14 +1,19 @@
+import logging
+from decimal import Decimal
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes, CommandHandler, CallbackQueryHandler,
     ConversationHandler,
 )
 from src.bot.middleware import authorized
-from src.utils.helpers import format_spread, format_price, format_size, from_futures_symbol
+from src.utils.helpers import format_spread, format_price, format_size, from_futures_symbol, EXCHANGE_NAMES
+
+logger = logging.getLogger(__name__)
 
 SELECT_TICKER = 0
 
-EXCHANGES = {"binanceusdm": "Binance", "phemex": "Phemex", "bybit": "Bybit"}
+EXCHANGES = EXCHANGE_NAMES
 
 
 @authorized
@@ -26,7 +31,7 @@ async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # If only one position — show it directly
     if len(all_symbols) == 1:
         symbol = list(all_symbols)[0]
-        text = _build_status(symbol, engines.get(symbol), saved_states.get(symbol))
+        text = await _build_status(symbol, engines.get(symbol), saved_states.get(symbol))
         await update.message.reply_text(text, parse_mode="Markdown")
         return ConversationHandler.END
 
@@ -55,13 +60,28 @@ async def select_ticker(update: Update, context: ContextTypes.DEFAULT_TYPE):
     engines = context.bot_data.get("engines", {})
     state_store = context.bot_data["state_store"]
 
-    text = _build_status(symbol, engines.get(symbol), state_store.load(symbol))
+    text = await _build_status(symbol, engines.get(symbol), state_store.load(symbol))
     await query.edit_message_text(text, parse_mode="Markdown")
     return ConversationHandler.END
 
 
-def _build_status(symbol, engine, saved_state):
+async def _fetch_pnl(exchange, symbol: str) -> Decimal | None:
+    """Fetch unrealized PnL for a symbol from an exchange. Returns None on failure."""
+    try:
+        params = {"limit": 200} if exchange.id == "bybit" else {}
+        positions = await exchange.fetch_positions([symbol], params=params)
+        return sum(
+            Decimal(str(p.get("unrealizedPnl") or 0))
+            for p in positions
+        )
+    except Exception as e:
+        logger.warning("Could not fetch PnL from %s: %s", exchange.id, e)
+        return None
+
+
+async def _build_status(symbol: str, engine, saved_state) -> str:
     display = from_futures_symbol(symbol)
+
     if engine and engine.state.is_running:
         state = engine.state
         spread = engine.get_spread()
@@ -70,9 +90,29 @@ def _build_status(symbol, engine, saved_state):
         long_price = engine.long_feed.last_price if engine.long_feed else None
         short_price = engine.short_feed.last_price if engine.short_feed else None
 
-        ex_names = {"binanceusdm": "Binance", "phemex": "Phemex", "bybit": "Bybit"}
-        long_name = ex_names.get(state.config.long_exchange, state.config.long_exchange)
-        short_name = ex_names.get(state.config.short_exchange, state.config.short_exchange)
+        long_name = EXCHANGES.get(state.config.long_exchange, state.config.long_exchange)
+        short_name = EXCHANGES.get(state.config.short_exchange, state.config.short_exchange)
+
+        # Fetch P&L from both exchanges
+        long_pnl = await _fetch_pnl(engine.long_ex, symbol)
+        short_pnl = await _fetch_pnl(engine.short_ex, symbol)
+
+        def fmt_pnl(pnl: Decimal | None) -> str:
+            if pnl is None:
+                return "N/A"
+            sign = "+" if pnl >= Decimal("0") else ""
+            return f"{sign}{pnl:.2f} USDT"
+
+        if long_pnl is not None and short_pnl is not None:
+            net_pnl = long_pnl + short_pnl
+            pnl_lines = (
+                f"\nP&L:\n"
+                f"  {long_name}: {fmt_pnl(long_pnl)}\n"
+                f"  {short_name}: {fmt_pnl(short_pnl)}\n"
+                f"  Net: {fmt_pnl(net_pnl)}"
+            )
+        else:
+            pnl_lines = f"\nP&L: {fmt_pnl(long_pnl)} / {fmt_pnl(short_pnl)}"
 
         return (
             f"Status: `{display}` [RUNNING]\n\n"
@@ -84,15 +124,15 @@ def _build_status(symbol, engine, saved_state):
             f"({state.progress_pct:.1f}%)\n"
             f"Remaining: {format_size(state.remaining)} tokens\n"
             f"Chunk: {format_size(state.config.chunk_size)} tokens"
+            f"{pnl_lines}"
         )
 
     if saved_state:
-        ex_names = {"binanceusdm": "Binance", "phemex": "Phemex", "bybit": "Bybit"}
         return (
             f"Status: `{display}` [STOPPED]\n\n"
             f"Mode: {saved_state['mode'].upper()}\n"
-            f"Long: {ex_names.get(saved_state['long_exchange'], saved_state['long_exchange'])}\n"
-            f"Short: {ex_names.get(saved_state['short_exchange'], saved_state['short_exchange'])}\n"
+            f"Long: {EXCHANGES.get(saved_state['long_exchange'], saved_state['long_exchange'])}\n"
+            f"Short: {EXCHANGES.get(saved_state['short_exchange'], saved_state['short_exchange'])}\n"
             f"Position total: {saved_state.get('position_total', saved_state.get('filled_total', 0))} tokens"
         )
 

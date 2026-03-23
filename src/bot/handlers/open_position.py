@@ -12,11 +12,11 @@ from telegram.ext import (
 from src.bot.middleware import authorized
 from src.strategy.models import OperationConfig, OperationState, Mode
 from src.config.settings import EXCHANGE_KEYS
-from src.utils.helpers import to_futures_symbol, from_futures_symbol, parse_start_time
+from src.utils.helpers import to_futures_symbol, from_futures_symbol, parse_start_time, EXCHANGE_NAMES
 
 PAIR, LONG_EX, SHORT_EX, TOTAL_SIZE, CHUNK_SIZE, TARGET_SPREAD, START_TIME, CONFIRM_OPEN = range(8)
 
-EXCHANGES = {"binanceusdm": "Binance", "phemex": "Phemex", "bybit": "Bybit"}
+EXCHANGES = EXCHANGE_NAMES
 
 
 @authorized
@@ -90,7 +90,7 @@ async def enter_total(update: Update, context: ContextTypes.DEFAULT_TYPE):
         val = Decimal(update.message.text.strip().replace(",", "."))
         if val <= Decimal("0"):
             raise ValueError
-    except (ValueError, Exception):
+    except Exception:
         await update.message.reply_text("Invalid number. Enter total size (tokens):")
         return TOTAL_SIZE
     context.user_data["open_total"] = val
@@ -244,6 +244,7 @@ async def _start_open_engine(context, d, chat_id, query_edit=None):
 
 
 async def confirm_open(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from datetime import datetime, timezone
     query = update.callback_query
     await query.answer()
     choice = query.data.split(":")[1]
@@ -254,6 +255,13 @@ async def confirm_open(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     d = context.user_data
     start_time = d.get("open_start_time")
+
+    if start_time is not None and start_time <= datetime.now(timezone.utc):
+        time_str = start_time.strftime("%H:%M:%S")
+        await query.edit_message_text(
+            f"Time {time_str} UTC has already passed. Please enter a new start time:"
+        )
+        return START_TIME
 
     if start_time is not None:
         from src.strategy.scheduler import ScheduledTask

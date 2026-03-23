@@ -173,14 +173,12 @@ class OrderExecutor:
             long_filled, long_complete = await self._cancel_and_verify(
                 self.long_ex, long_order["id"], long_side
             )
-            long_filled, long_complete = await self._verify_fill(self.long_ex, long_order["id"])
 
         if not short_complete:
             await asyncio.sleep(0.5)  # Bybit async cancel processing delay
             short_filled, short_complete = await self._cancel_and_verify(
                 self.short_ex, short_order["id"], short_side
             )
-            short_filled, short_complete = await self._verify_fill(self.short_ex, short_order["id"])
 
         # Both fully filled
         if long_complete and short_complete:

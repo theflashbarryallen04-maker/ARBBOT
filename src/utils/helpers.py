@@ -3,6 +3,13 @@ from __future__ import annotations
 from decimal import Decimal
 
 
+EXCHANGE_NAMES: dict[str, str] = {
+    "binanceusdm": "Binance",
+    "phemex": "Phemex",
+    "bybit": "Bybit",
+}
+
+
 def to_futures_symbol(pair: str) -> str:
     """Convert user input like 'btc/usdt' to ccxt futures format 'BTC/USDT:USDT'."""
     pair = pair.strip().upper()

@@ -12,11 +12,11 @@ from telegram.ext import (
 from src.bot.middleware import authorized
 from src.strategy.models import OperationConfig, OperationState, Mode
 from src.config.settings import EXCHANGE_KEYS
-from src.utils.helpers import from_futures_symbol, parse_start_time
+from src.utils.helpers import from_futures_symbol, parse_start_time, EXCHANGE_NAMES
 
 SELECT_SYMBOL, CHUNK_SIZE, START_TIME, CONFIRM_CLOSE = range(4)
 
-EXCHANGES = {"binanceusdm": "Binance", "phemex": "Phemex", "bybit": "Bybit"}
+EXCHANGES = EXCHANGE_NAMES
 
 
 @authorized
@@ -43,8 +43,10 @@ async def close_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     for symbol, s in available.items():
         raw = s.get("position_total") or s.get("total_size", "0")
         pos_total = Decimal(str(raw))
+        long_name = EXCHANGES.get(s.get("long_exchange", ""), s.get("long_exchange", "?"))
+        short_name = EXCHANGES.get(s.get("short_exchange", ""), s.get("short_exchange", "?"))
         buttons.append([InlineKeyboardButton(
-            f"{from_futures_symbol(symbol)} ({pos_total:.4f} tokens)",
+            f"{from_futures_symbol(symbol)} — {long_name}/{short_name} ({pos_total:.4f} tokens)",
             callback_data=f"close_sym:{symbol}",
         )])
     if len(available) > 1:
@@ -97,7 +99,7 @@ async def enter_chunk(update: Update, context: ContextTypes.DEFAULT_TYPE):
         val = Decimal(update.message.text.strip().replace(",", "."))
         if val <= Decimal("0"):
             raise ValueError
-    except (ValueError, Exception):
+    except Exception:
         await update.message.reply_text("Invalid number. Enter chunk size:")
         return CHUNK_SIZE
     context.user_data["close_chunk"] = val
@@ -239,6 +241,7 @@ async def _start_close_engines(context, symbols, states, chunk_size, chat_id):
 
 
 async def confirm_close(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    from datetime import datetime, timezone
     query = update.callback_query
     await query.answer()
     choice = query.data.split(":")[1]
@@ -252,6 +255,13 @@ async def confirm_close(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chunk_size = context.user_data["close_chunk"]
     start_time = context.user_data.get("close_start_time")
     chat_id = update.effective_chat.id
+
+    if start_time is not None and start_time <= datetime.now(timezone.utc):
+        time_str = start_time.strftime("%H:%M:%S")
+        await query.edit_message_text(
+            f"Time {time_str} UTC has already passed. Please enter a new start time:"
+        )
+        return START_TIME
 
     if start_time is not None:
         # Schedule for later

@@ -2,7 +2,7 @@ from telegram import Update
 from telegram.ext import ContextTypes, CommandHandler
 from src.bot.middleware import authorized
 from src.config.settings import EXCHANGE_KEYS
-from src.utils.helpers import format_price
+from src.utils.helpers import format_price, EXCHANGE_NAMES
 
 
 @authorized
@@ -15,7 +15,7 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     lines = ["Futures Balances\n"]
 
-    for exchange_id, name in [("binanceusdm", "Binance"), ("phemex", "Phemex"), ("bybit", "Bybit")]:
+    for exchange_id, name in EXCHANGE_NAMES.items():
         keys = EXCHANGE_KEYS.get(exchange_id)
         if not keys:
             lines.append(f"*{name}*: No API keys configured")

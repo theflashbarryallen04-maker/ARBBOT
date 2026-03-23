@@ -31,7 +31,7 @@ class Scheduler:
             try:
                 await callback(task)
             except Exception as e:
-                logger.error(f"Scheduled task {task.task_id} failed: {e}")
+                logger.error("Scheduled task %s failed: %s", task.task_id, e)
             finally:
                 self._tasks.pop(task.task_id, None)
 
