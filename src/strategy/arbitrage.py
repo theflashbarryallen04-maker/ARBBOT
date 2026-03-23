@@ -48,10 +48,36 @@ class ArbitrageEngine:
         self._price_event = asyncio.Event()
         self._consecutive_zero = 0
         self._consecutive_close_zero: int = 0
+        self._log_handler: logging.FileHandler | None = None
+
+    def _open_log_handler(self) -> None:
+        """Create a per-operation log file and attach it to the root logger."""
+        mode = self.state.config.mode.value.upper()
+        symbol_safe = self.state.config.symbol.replace("/", "-").replace(":", "-")
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
+        log_dir = Path(__file__).parent.parent.parent / "logs"
+        log_dir.mkdir(exist_ok=True)
+        log_path = log_dir / f"{ts}_{mode}_{symbol_safe}.log"
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s.%(msecs)03d [%(levelname)s] %(name)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        ))
+        logging.getLogger().addHandler(handler)
+        self._log_handler = handler
+        logger.info("Operation log: %s", log_path.name)
+
+    def _close_log_handler(self) -> None:
+        """Detach and close the per-operation log file."""
+        if self._log_handler:
+            logging.getLogger().removeHandler(self._log_handler)
+            self._log_handler.close()
+            self._log_handler = None
 
     async def start(self) -> None:
         """Start the arbitrage engine."""
         symbol = self.state.config.symbol
+        self._open_log_handler()
 
         # Set leverage and margin mode per exchange
         for ex in [self.long_ex, self.short_ex]:
@@ -196,6 +222,7 @@ class ArbitrageEngine:
         self.state.is_running = False
         self.state_store.save(self.state.config.symbol, self.state.to_dict())
         await self._notify("Engine stopped. State saved.")
+        self._close_log_handler()
 
     def get_spread(self) -> Decimal | None:
         """Calculate current spread."""
@@ -413,6 +440,7 @@ class ArbitrageEngine:
             f"Manual review required. Use /open or /close to restart."
         )
         logger.error("Engine halted: %s", reason)
+        self._close_log_handler()
 
     async def _complete(self, mode: str) -> None:
         """Natural completion: stop feeds, cleanup, notify."""
@@ -436,6 +464,7 @@ class ArbitrageEngine:
             await self._notify(
                 f"Закрытие завершено! Всего закрыто: {self.state.filled_total}"
             )
+        self._close_log_handler()
 
     async def _on_flatten_state(
         self, order_id: str | None, exchange_id: str
