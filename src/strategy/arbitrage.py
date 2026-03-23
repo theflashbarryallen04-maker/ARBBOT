@@ -315,14 +315,14 @@ class ArbitrageEngine:
         """Wait until both price feeds have data. Stops engine if timeout exceeded."""
         from src.utils.helpers import EXCHANGE_NAMES
         await self._notify("Waiting for price data...")
-        deadline = asyncio.get_event_loop().time() + 20
+        deadline = asyncio.get_running_loop().time() + 20
         while self.state.is_running:
             if (
                 self.long_feed.last_price is not None
                 and self.short_feed.last_price is not None
             ):
                 return
-            if asyncio.get_event_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline:
                 missing = []
                 if self.long_feed.last_price is None:
                     missing.append(EXCHANGE_NAMES.get(self.long_ex.id, self.long_ex.id))

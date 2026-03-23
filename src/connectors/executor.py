@@ -13,6 +13,7 @@ from src.config.constants import (
     AGGRESSIVE_OFFSET,
     CANCEL_VERIFY_ATTEMPTS,
     CANCEL_VERIFY_DELAY,
+    FLATTEN_MAX_RETRIES,
     ORDER_TIMEOUT,
     RETRY_OFFSET,
 )
@@ -622,54 +623,58 @@ class OrderExecutor:
                 order["id"], exchange.id, amount_f, price_f,
             )
 
-            filled, _ = await self._wait_for_fill(exchange, order["id"])
+            last_order_id = order["id"]
+            filled, _ = await self._wait_for_fill(exchange, last_order_id)
             filled = Decimal(str(filled)) if not isinstance(filled, Decimal) else filled
 
             if filled > Decimal("0"):
                 logger.warning(
                     "flatten filled: order_id=%s exchange=%s filled=%s",
-                    order["id"], exchange.id, filled,
+                    last_order_id, exchange.id, filled,
                 )
                 raise FlattenOccurred(filled)
 
-            # Zero fill -- cancel and retry once
-            await asyncio.sleep(0.5)
-            await self._cancel_and_verify(exchange, order["id"], opposite)
-
-            # Retry with same RETRY_OFFSET
-            logger.warning(
-                "flatten retry: exchange=%s amount=%s price=%s", exchange.id, amount_f, price_f
-            )
-            retry_order = await asyncio.wait_for(
-                exchange.create_order(self.symbol, "limit", opposite, amount_f, price_f),
-                timeout=ORDER_TIMEOUT * 2,
-            )
-            if self.state_callback:
-                await self.state_callback(retry_order["id"], exchange.id)
-
-            retry_filled, _ = await self._wait_for_fill(exchange, retry_order["id"])
-            retry_filled = (
-                Decimal(str(retry_filled))
-                if not isinstance(retry_filled, Decimal)
-                else retry_filled
-            )
-
-            if retry_filled > Decimal("0"):
+            # Retry loop — FLATTEN_MAX_RETRIES attempts at same price
+            for attempt in range(FLATTEN_MAX_RETRIES):
+                await asyncio.sleep(0.5)
+                await self._cancel_and_verify(exchange, last_order_id, opposite)
                 logger.warning(
-                    "flatten retry filled: order_id=%s exchange=%s filled=%s",
-                    retry_order["id"], exchange.id, retry_filled,
+                    "flatten retry %d/%d: exchange=%s amount=%s price=%s",
+                    attempt + 1, FLATTEN_MAX_RETRIES, exchange.id, amount_f, price_f,
                 )
-                raise FlattenOccurred(retry_filled)
+                retry_order = await asyncio.wait_for(
+                    exchange.create_order(
+                        self.symbol, "limit", opposite, amount_f, price_f
+                    ),
+                    timeout=ORDER_TIMEOUT * 2,
+                )
+                last_order_id = retry_order["id"]
+                if self.state_callback:
+                    await self.state_callback(last_order_id, exchange.id)
 
-            # Both attempts failed
+                retry_filled, _ = await self._wait_for_fill(exchange, last_order_id)
+                retry_filled = (
+                    Decimal(str(retry_filled))
+                    if not isinstance(retry_filled, Decimal)
+                    else retry_filled
+                )
+                if retry_filled > Decimal("0"):
+                    logger.warning(
+                        "flatten retry filled: order_id=%s exchange=%s filled=%s",
+                        last_order_id, exchange.id, retry_filled,
+                    )
+                    raise FlattenOccurred(retry_filled)
+
+            # All attempts failed
             await asyncio.sleep(0.5)
-            await self._cancel_and_verify(exchange, retry_order["id"], opposite)
+            await self._cancel_and_verify(exchange, last_order_id, opposite)
             logger.error(
-                "FLATTEN FAILED: exchange=%s amount=%s. Manual intervention required!",
-                exchange.id, amount,
+                "FLATTEN FAILED: exchange=%s amount=%s after %d attempts.",
+                exchange.id, amount, 1 + FLATTEN_MAX_RETRIES,
             )
             await self._notify(
-                f"FLATTEN FAILED on {exchange.id}: both attempts zero fill. "
+                f"FLATTEN FAILED on {exchange.id}: all "
+                f"{1 + FLATTEN_MAX_RETRIES} attempts zero fill. "
                 f"Manual intervention needed!"
             )
             raise FlattenFailedError

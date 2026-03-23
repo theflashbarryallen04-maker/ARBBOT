@@ -5,6 +5,8 @@ import logging
 import time
 from decimal import Decimal
 
+from src.config.constants import STALE_PRICE_SECONDS
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,7 +31,7 @@ class PriceFeed:
     def is_stale(self) -> bool:
         if self.last_price is None:
             return True
-        return (time.time() - self.last_update) > 30
+        return (time.time() - self.last_update) > STALE_PRICE_SECONDS
 
     def start(self) -> None:
         self._running = True
