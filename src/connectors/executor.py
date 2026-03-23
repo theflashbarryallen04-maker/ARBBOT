@@ -379,8 +379,11 @@ class OrderExecutor:
                 long_side, short_side, long_price, short_price, mode,
             )
 
+        from src.utils.helpers import EXCHANGE_NAMES
+        less_name = EXCHANGE_NAMES.get(less_exchange.id, less_exchange.id)
+        more_name = EXCHANGE_NAMES.get(more_exchange.id, more_exchange.id)
         await self._notify(
-            f"Partial fill: equalizing {diff} tokens on {less_exchange.id}"
+            f"Partial fill: equalizing {diff} tokens on {less_name}"
         )
 
         if less_side == "buy":
@@ -452,7 +455,7 @@ class OrderExecutor:
                                     )
                                     await self._notify(
                                         f"Equalization retry failed. Flattening extra "
-                                        f"{remaining_after} on {more_exchange.id}"
+                                        f"{remaining_after} on {more_name}"
                                     )
                                     await self._flatten(more_exchange, less_side, remaining_after)
                             except Exception as e:
@@ -474,7 +477,7 @@ class OrderExecutor:
             )
 
         await self._notify(
-            f"Equalization failed. Flattening extra {diff} on {more_exchange.id}"
+            f"Equalization failed. Flattening extra {diff} on {more_name}"
         )
         await self._flatten(more_exchange, less_side, diff)
         return less_filled

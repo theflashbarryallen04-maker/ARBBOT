@@ -216,6 +216,9 @@ class ArbitrageEngine:
         """Main monitoring loop."""
         await self._wait_for_prices()
 
+        if not self.state.is_running:
+            return
+
         if self.state.config.mode == Mode.CLOSE:
             await self._run_close_loop()
         else:

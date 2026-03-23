@@ -309,7 +309,7 @@ async def confirm_open(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         time_str = start_time.strftime("%H:%M:%S.%f")[:-5]
         await query.edit_message_text(
-            f"Scheduled OPEN for `{from_futures_symbol(symbol)}` at {time_str}.",
+            f"Scheduled OPEN for `{from_futures_symbol(symbol)}` at {time_str} UTC.",
             parse_mode="Markdown",
         )
     else:
