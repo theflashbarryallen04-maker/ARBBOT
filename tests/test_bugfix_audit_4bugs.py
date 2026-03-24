@@ -121,7 +121,7 @@ class TestGetMarginMode:
     """Bybit uses fetch_account(), others use fetch_positions."""
 
     def test_bybit_uses_fetch_account(self) -> None:
-        from src.strategy.arbitrage import ArbitrageEngine
+        from src.execution.arbitrage import ArbitrageEngine
 
         engine = ArbitrageEngine.__new__(ArbitrageEngine)
 
@@ -140,7 +140,7 @@ class TestGetMarginMode:
         ex.fetch_positions.assert_not_awaited()
 
     def test_phemex_uses_fetch_positions(self) -> None:
-        from src.strategy.arbitrage import ArbitrageEngine
+        from src.execution.arbitrage import ArbitrageEngine
 
         engine = ArbitrageEngine.__new__(ArbitrageEngine)
 
@@ -159,7 +159,7 @@ class TestGetMarginMode:
         ex.fetch_account.assert_not_awaited()
 
     def test_bybit_fetch_account_error_returns_none(self) -> None:
-        from src.strategy.arbitrage import ArbitrageEngine
+        from src.execution.arbitrage import ArbitrageEngine
 
         engine = ArbitrageEngine.__new__(ArbitrageEngine)
 
@@ -173,7 +173,7 @@ class TestGetMarginMode:
         assert result is None
 
     def test_binance_uses_fetch_positions(self) -> None:
-        from src.strategy.arbitrage import ArbitrageEngine
+        from src.execution.arbitrage import ArbitrageEngine
 
         engine = ArbitrageEngine.__new__(ArbitrageEngine)
 

@@ -145,15 +145,27 @@ async def _launch_engine(
     context, state, manager, symbol, notify, cleanup, chat_id
 ) -> bool:
     """Instantiate and start ArbitrageEngine."""
-    from src.strategy.arbitrage import ArbitrageEngine
+    from src.execution.arbitrage import ArbitrageEngine
+    from src.risk.risk_manager import RiskManager
+
+    long_exchange = manager.get(state.config.long_exchange)
+    short_exchange = manager.get(state.config.short_exchange)
+
+    risk_manager = RiskManager(
+        long_exchange=long_exchange,
+        short_exchange=short_exchange,
+        symbol=symbol,
+        notify_callback=notify,
+    )
 
     engine = ArbitrageEngine(
         state=state,
-        long_exchange=manager.get(state.config.long_exchange),
-        short_exchange=manager.get(state.config.short_exchange),
+        long_exchange=long_exchange,
+        short_exchange=short_exchange,
         state_store=context.bot_data["state_store"],
         notify_callback=notify,
         cleanup_callback=cleanup,
+        risk_manager=risk_manager,
     )
     context.bot_data["engines"][symbol] = engine
     try:

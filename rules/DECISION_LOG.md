@@ -27,4 +27,11 @@ Bad architectural/trading decisions caught during implementation. The `/architec
 
 ## Entries
 
-_(none yet — entries will be added as bad decisions are caught)_
+### D-001: pre_trade_check exception fall-through allows unvalidated order execution
+
+- **Date:** 2026-03-24
+- **Component:** `src/execution/arbitrage.py`
+- **What happened:** The `except Exception` block in both `_run_close_loop` (line 283) and `_check_and_execute_open` (line 396) only logged the error. Without `continue`/`return`, execution fell through to `self._executing = True` and then `execute_chunk()`.
+- **Why it was wrong:** Orders were placed without risk manager validation when `pre_trade_check()` raised an exception. This violates the NEVER rule: "Place an order without risk manager validation."
+- **Correct approach:** Always `continue` (in loops) or `return` (in functions) after catching a `pre_trade_check` exception, so execution never reaches order placement without successful risk validation.
+- **Category:** EXECUTION

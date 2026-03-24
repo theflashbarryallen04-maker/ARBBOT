@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
+import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from src.config.constants import (
     CLOSE_ZERO_FILL_CIRCUIT_BREAKER,
     OPEN_ZERO_FILL_CIRCUIT_BREAKER,
-    ZERO_FILL_PAUSE_SECONDS,
 )
 from src.connectors.executor import OrderExecutor
 from src.connectors.price_feed import PriceFeed
@@ -26,18 +27,20 @@ class ArbitrageEngine:
     def __init__(
         self,
         state: OperationState,
-        long_exchange,
-        short_exchange,
+        long_exchange: Any,
+        short_exchange: Any,
         state_store: StateStore,
-        notify_callback=None,
-        cleanup_callback=None,
+        notify_callback: Callable | None = None,
+        cleanup_callback: Callable | None = None,
+        risk_manager: Any | None = None,
     ) -> None:
         self.state = state
         self.long_ex = long_exchange
         self.short_ex = short_exchange
         self.state_store = state_store
         self.notify = notify_callback
-        self.cleanup_callback = cleanup_callback  # async callable(), removes engine from registry
+        self.cleanup_callback = cleanup_callback
+        self.risk_manager = risk_manager
 
         self.long_feed: PriceFeed | None = None
         self.short_feed: PriceFeed | None = None
@@ -79,10 +82,8 @@ class ArbitrageEngine:
         symbol = self.state.config.symbol
         self._open_log_handler()
 
-        # Set leverage and margin mode per exchange
         for ex in [self.long_ex, self.short_ex]:
             if ex.id == "phemex":
-                # Phemex: negative leverage value = cross margin + 1x
                 try:
                     await ex.set_leverage(-1, symbol)
                     logger.info("Phemex cross margin + 1x leverage set on %s", ex.id)
@@ -91,12 +92,9 @@ class ArbitrageEngine:
                     if "not modified" in err_str or "no change" in err_str or "already" in err_str:
                         logger.info("Leverage already set on %s", ex.id)
                     else:
-                        await self._notify(
-                            f"CRITICAL: Failed to set cross leverage on {ex.id}: {e}"
-                        )
+                        await self._notify(f"CRITICAL: Failed to set cross leverage on {ex.id}: {e}")
                         raise RuntimeError(f"Cannot set leverage on {ex.id}: {e}")
 
-                # Set one-way position mode on Phemex
                 try:
                     await ex.set_position_mode(False, symbol)
                     logger.info("Phemex one-way position mode set")
@@ -107,11 +105,9 @@ class ArbitrageEngine:
                     else:
                         logger.warning("Could not set one-way mode on Phemex: %s", e)
                         await self._notify(
-                            f"Could not set one-way mode on Phemex: {e}. "
-                            f"Check position mode manually."
+                            f"Could not set one-way mode on Phemex: {e}. Check position mode manually."
                         )
             else:
-                # Bybit, Binance: set cross margin then 1x leverage
                 try:
                     await ex.set_margin_mode("cross", symbol)
                     logger.info("Cross margin set on %s", ex.id)
@@ -130,21 +126,13 @@ class ArbitrageEngine:
                     logger.info("Leverage 1x set on %s", ex.id)
                 except Exception as e:
                     err_str = str(e).lower()
-                    if (
-                        "not modified" in err_str
-                        or "no change" in err_str
-                        or "already" in err_str
-                    ):
+                    if "not modified" in err_str or "no change" in err_str or "already" in err_str:
                         logger.info("Leverage already 1x on %s", ex.id)
                     else:
-                        await self._notify(
-                            f"CRITICAL: Failed to set 1x leverage on {ex.id}: {e}"
-                        )
+                        await self._notify(f"CRITICAL: Failed to set 1x leverage on {ex.id}: {e}")
                         raise RuntimeError(f"Cannot set leverage on {ex.id}: {e}")
 
-        # Startup reconciliation
         from src.connectors.reconciliation import reconcile, format_report
-
         report = await reconcile(self.long_ex, self.short_ex, symbol)
         await self._notify(format_report(report))
 
@@ -152,7 +140,6 @@ class ArbitrageEngine:
             error_detail = "; ".join(report.errors)
             raise RuntimeError(f"Reconciliation errors: {error_detail}")
 
-        # Check for pending flatten order from previous HALT
         pending_id = self.state.pending_flatten_order_id
         pending_ex_id = self.state.pending_flatten_exchange
         if pending_id:
@@ -161,13 +148,11 @@ class ArbitrageEngine:
             self.state.pending_flatten_exchange = None
             self.state_store.save(symbol, self.state.to_dict())
 
-        # Start price feeds with shared event
         self.long_feed = PriceFeed(self.long_ex, symbol, self._price_event)
         self.short_feed = PriceFeed(self.short_ex, symbol, self._price_event)
         self.long_feed.start()
         self.short_feed.start()
 
-        # Create executor with state_callback for flatten order persistence
         self.executor = OrderExecutor(
             self.long_ex,
             self.short_ex,
@@ -190,14 +175,12 @@ class ArbitrageEngine:
         )
 
     async def stop(self) -> None:
-        """Stop the engine gracefully. Waits for in-flight chunk to finish."""
+        """Stop the engine gracefully."""
         if self._executing:
             self._stop_requested = True
-            # Wait for current chunk to finish (do not interrupt flatten)
             while self._executing:
                 await asyncio.sleep(0.1)
 
-        # Notify if flatten order is still pending
         if self.state.pending_flatten_order_id:
             await self._notify(
                 f"Бот остановлен во время flatten. "
@@ -288,6 +271,20 @@ class ArbitrageEngine:
                     await asyncio.sleep(1)
                     continue
 
+                # Pre-trade check via risk manager
+                if self.risk_manager:
+                    try:
+                        approved, reason = await self.risk_manager.pre_trade_check()
+                        if not approved:
+                            logger.warning("Pre-trade check failed (close): %s", reason)
+                            await self._notify(f"Pre-trade check failed: {reason}")
+                            await asyncio.sleep(1)
+                            continue
+                    except Exception as e:
+                        logger.error("Pre-trade check error (close): %s", e)
+                        await asyncio.sleep(1)
+                        continue
+
                 self._executing = True
                 try:
                     chunk = min(self.state.config.chunk_size, remaining)
@@ -305,25 +302,34 @@ class ArbitrageEngine:
                         return
 
                     if result.filled > Decimal("0"):
-                        self._consecutive_close_zero = 0
                         self.state.filled_total += result.filled
-                        self.state_store.save(
-                            self.state.config.symbol, self.state.to_dict()
-                        )
+                        self.state_store.save(self.state.config.symbol, self.state.to_dict())
                         await self._notify(
                             f"Closed: {result.filled} | "
                             f"Progress: {self.state.filled_total}/{self.state.config.total_size} "
                             f"({self.state.progress_pct:.1f}%)"
                         )
-                    else:
-                        self._consecutive_close_zero += 1
-                        if self._consecutive_close_zero >= CLOSE_ZERO_FILL_CIRCUIT_BREAKER:
-                            await self._halt(
-                                f"Close mode: {self._consecutive_close_zero} "
-                                f"consecutive zero-fill attempts"
-                            )
+
+                    # Circuit breaker: delegate to risk_manager or use own counter
+                    if self.risk_manager:
+                        can_continue, halt_reason = await self.risk_manager.record_fill(
+                            result.filled, "close"
+                        )
+                        if not can_continue:
+                            await self._halt(halt_reason or "Circuit breaker triggered")
                             return
-                        await asyncio.sleep(1)
+                    else:
+                        if result.filled > Decimal("0"):
+                            self._consecutive_close_zero = 0
+                        else:
+                            self._consecutive_close_zero += 1
+                            if self._consecutive_close_zero >= CLOSE_ZERO_FILL_CIRCUIT_BREAKER:
+                                await self._halt(
+                                    f"Close mode: {self._consecutive_close_zero} "
+                                    f"consecutive zero-fill attempts"
+                                )
+                                return
+                            await asyncio.sleep(1)
 
                     if self._stop_requested:
                         break
@@ -339,7 +345,7 @@ class ArbitrageEngine:
                 await asyncio.sleep(1)
 
     async def _wait_for_prices(self) -> None:
-        """Wait until both price feeds have data. Stops engine if timeout exceeded."""
+        """Wait until both price feeds have data."""
         from src.utils.helpers import EXCHANGE_NAMES
         await self._notify("Waiting for price data...")
         deadline = asyncio.get_running_loop().time() + 20
@@ -355,9 +361,7 @@ class ArbitrageEngine:
                     missing.append(EXCHANGE_NAMES.get(self.long_ex.id, self.long_ex.id))
                 if self.short_feed.last_price is None:
                     missing.append(EXCHANGE_NAMES.get(self.short_ex.id, self.short_ex.id))
-                await self._halt(
-                    f"Price feed timeout: no data from {', '.join(missing)} after 20s"
-                )
+                await self._halt(f"Price feed timeout: no data from {', '.join(missing)} after 20s")
                 return
             await asyncio.sleep(1)
 
@@ -383,6 +387,18 @@ class ArbitrageEngine:
         if spread < -target:
             return
 
+        # Pre-trade check via risk manager
+        if self.risk_manager:
+            try:
+                approved, reason = await self.risk_manager.pre_trade_check()
+                if not approved:
+                    logger.warning("Pre-trade check failed (open): %s", reason)
+                    await self._notify(f"Pre-trade check failed: {reason}")
+                    return
+            except Exception as e:
+                logger.error("Pre-trade check error (open): %s", e)
+                return
+
         self._executing = True
         try:
             chunk = min(self.state.config.chunk_size, remaining)
@@ -403,7 +419,6 @@ class ArbitrageEngine:
                 return
 
             if result.filled > Decimal("0"):
-                self._consecutive_zero = 0
                 self.state.filled_total += result.filled
                 self.state_store.save(self.state.config.symbol, self.state.to_dict())
                 await self._notify(
@@ -411,19 +426,31 @@ class ArbitrageEngine:
                     f"Progress: {self.state.filled_total}/{self.state.config.total_size} "
                     f"({self.state.progress_pct:.1f}%)"
                 )
-            else:
-                self._consecutive_zero += 1
-                if self._consecutive_zero >= OPEN_ZERO_FILL_CIRCUIT_BREAKER:
-                    await self._halt(
-                        f"{self._consecutive_zero} consecutive zero fills in open mode"
-                    )
+
+            # Circuit breaker: delegate to risk_manager or use own counter
+            if self.risk_manager:
+                can_continue, halt_reason = await self.risk_manager.record_fill(
+                    result.filled, "open"
+                )
+                if not can_continue:
+                    await self._halt(halt_reason or "Circuit breaker triggered")
                     return
+            else:
+                if result.filled > Decimal("0"):
+                    self._consecutive_zero = 0
+                else:
+                    self._consecutive_zero += 1
+                    if self._consecutive_zero >= OPEN_ZERO_FILL_CIRCUIT_BREAKER:
+                        await self._halt(
+                            f"{self._consecutive_zero} consecutive zero fills in open mode"
+                        )
+                        return
 
         finally:
             self._executing = False
 
     async def _halt(self, reason: str) -> None:
-        """Enter HALT state: stop engine, save state, notify user."""
+        """Enter HALT state."""
         self.state.is_running = False
         self.state_store.save(self.state.config.symbol, self.state.to_dict())
 
@@ -443,7 +470,7 @@ class ArbitrageEngine:
         self._close_log_handler()
 
     async def _complete(self, mode: str) -> None:
-        """Natural completion: stop feeds, cleanup, notify."""
+        """Natural completion."""
         self.state.is_running = False
 
         if self.long_feed:
@@ -456,27 +483,19 @@ class ArbitrageEngine:
 
         if mode == "open":
             self.state_store.save(self.state.config.symbol, self.state.to_dict())
-            await self._notify(
-                f"Операция завершена! Всего заполнено: {self.state.filled_total}"
-            )
+            await self._notify(f"Операция завершена! Всего заполнено: {self.state.filled_total}")
         else:
             self.state_store.clear(self.state.config.symbol)
-            await self._notify(
-                f"Закрытие завершено! Всего закрыто: {self.state.filled_total}"
-            )
+            await self._notify(f"Закрытие завершено! Всего закрыто: {self.state.filled_total}")
         self._close_log_handler()
 
-    async def _on_flatten_state(
-        self, order_id: str | None, exchange_id: str
-    ) -> None:
-        """Persist pending flatten order ID so reconciliation can check on restart."""
+    async def _on_flatten_state(self, order_id: str | None, exchange_id: str) -> None:
+        """Persist pending flatten order ID."""
         self.state.pending_flatten_order_id = order_id
         self.state.pending_flatten_exchange = exchange_id
         self.state_store.save(self.state.config.symbol, self.state.to_dict())
 
-    async def _check_pending_flatten(
-        self, order_id: str, exchange_id: str | None
-    ) -> None:
+    async def _check_pending_flatten(self, order_id: str, exchange_id: str | None) -> None:
         """On startup, check if a flatten order from a previous HALT is still open."""
         ex = self.long_ex if (
             exchange_id is None or exchange_id == self.long_ex.id
@@ -504,12 +523,8 @@ class ArbitrageEngine:
                     f"Проверь позицию вручную."
                 )
 
-    async def _get_margin_mode(self, exchange, symbol: str) -> str | None:
-        """Check current margin mode for a symbol.
-
-        Bybit: uses fetch_account() -> info.marginMode (reliable).
-        Others (Phemex, Binance): uses fetch_positions -> pos.marginMode.
-        """
+    async def _get_margin_mode(self, exchange: Any, symbol: str) -> str | None:
+        """Check current margin mode for a symbol."""
         try:
             if exchange.id == "bybit":
                 account = await exchange.fetch_account()
@@ -527,7 +542,7 @@ class ArbitrageEngine:
         return None
 
     async def _notify(self, message: str) -> None:
-        """Send notification with retry. On total failure, append to logs/alerts.log."""
+        """Send notification with retry."""
         if not self.notify:
             return
         for attempt in range(3):
@@ -550,8 +565,6 @@ class ArbitrageEngine:
             with open(alert_file, "a", encoding="utf-8") as f:
                 f.write(f"[{timestamp}] ALERT: {message}\n")
         except Exception as write_err:
-            import sys
-            print(
-                f"ALERT FALLBACK FAILED: {write_err}. Original: {message}",
-                file=sys.stderr,
+            sys.stderr.write(
+                f"ALERT FALLBACK FAILED: {write_err}. Original: {message}\n"
             )

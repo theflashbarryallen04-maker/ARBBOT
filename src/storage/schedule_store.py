@@ -78,7 +78,12 @@ def _serialize_params(params: dict) -> dict:
         elif isinstance(val, dict):
             result[key] = _serialize_params(val)
         elif isinstance(val, list):
-            result[key] = val
+            result[key] = [
+                {"__decimal__": str(item)} if isinstance(item, Decimal)
+                else _serialize_params(item) if isinstance(item, dict)
+                else item
+                for item in val
+            ]
         else:
             result[key] = val
     return result
@@ -93,7 +98,12 @@ def _deserialize_params(params: dict) -> dict:
         elif isinstance(val, dict):
             result[key] = _deserialize_params(val)
         elif isinstance(val, list):
-            result[key] = val
+            result[key] = [
+                Decimal(item["__decimal__"]) if isinstance(item, dict) and "__decimal__" in item
+                else _deserialize_params(item) if isinstance(item, dict)
+                else item
+                for item in val
+            ]
         else:
             result[key] = val
     return result

@@ -1,7 +1,7 @@
 # Task: Hardening -- Decimal Migration, Circuit Breakers, Flatten Fix, Startup Reconciliation
 
 **Created:** 2026-03-21
-**Status:** AWAITING_REVIEW
+**Status:** DONE
 **Complexity:** HIGH
 **Estimated files:** 2 new, 8 modified
 **Execution mode:** single (sequential phases -- each phase depends on the previous)
