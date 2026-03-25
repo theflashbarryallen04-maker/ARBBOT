@@ -3,6 +3,14 @@ import { createChart, IChartApi, ISeriesApi, LineStyle, ColorType, UTCTimestamp 
 
 interface SpreadPoint { time: number; value: number }
 
+const TIMEFRAMES = [
+  { label: '1h', seconds: 3600 },
+  { label: '6h', seconds: 6 * 3600 },
+  { label: '24h', seconds: 24 * 3600 },
+  { label: '3d', seconds: 3 * 86400 },
+  { label: '5d', seconds: 5 * 86400 },
+]
+
 interface Props {
   entryHistory: SpreadPoint[]
   exitHistory: SpreadPoint[]
@@ -40,6 +48,7 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
   const hasSetInitialRangeRef = useRef(false)
   const [entryVisible, setEntryVisible] = useState(true)
   const [exitVisible, setExitVisible] = useState(true)
+  const [activeTimeframe, setActiveTimeframe] = useState('6h')
 
   function toggleEntry() {
     const next = !entryVisible
@@ -50,6 +59,16 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
     const next = !exitVisible
     setExitVisible(next)
     exitSeriesRef.current?.applyOptions({ visible: next })
+  }
+
+  function switchTimeframe(label: string, seconds: number) {
+    setActiveTimeframe(label)
+    if (!chartRef.current) return
+    const now = Math.floor(Date.now() / 1000)
+    chartRef.current.timeScale().setVisibleRange({
+      from: (now - seconds) as UTCTimestamp,
+      to: (now + 300) as UTCTimestamp,
+    })
   }
 
   useEffect(() => {
@@ -121,11 +140,11 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
     const unique = sorted.filter((p, i) => i === 0 || p.time !== sorted[i - 1].time)
     entrySeriesRef.current.setData(unique.map(p => ({ time: p.time as UTCTimestamp, value: p.value })))
     entryLenRef.current = entryHistory.length
-    // On initial load: fix visible range to last 2h from NOW so live updates don't push history off-screen
+    // On initial load: fix visible range to last 6h from NOW so live updates don't push history off-screen
     if (!hasSetInitialRangeRef.current && unique.length > 0 && chartRef.current) {
       const now = Math.floor(Date.now() / 1000)
       chartRef.current.timeScale().setVisibleRange({
-        from: (now - 2 * 3600) as UTCTimestamp,
+        from: (now - 6 * 3600) as UTCTimestamp,
         to: (now + 300) as UTCTimestamp,
       })
       hasSetInitialRangeRef.current = true
@@ -229,6 +248,21 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
               <span className="w-3 h-0.5 border-t-2 border-dashed border-green-500 inline-block" /> My Entry
             </span>
           )}
+          <div className="flex items-center gap-1 ml-2 border-l border-neutral-800 pl-2">
+            {TIMEFRAMES.map(tf => (
+              <button
+                key={tf.label}
+                onClick={() => switchTimeframe(tf.label, tf.seconds)}
+                className={`text-[10px] px-1.5 py-0.5 rounded transition-colors ${
+                  activeTimeframe === tf.label
+                    ? 'text-neutral-300 bg-neutral-800'
+                    : 'text-neutral-600 hover:text-neutral-400'
+                }`}
+              >
+                {tf.label}
+              </button>
+            ))}
+          </div>
           {entryHistory.length > 0 && (
             <button
               onClick={() => exportCsv(entryHistory, exitHistory)}
