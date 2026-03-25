@@ -594,9 +594,20 @@ CREATE POLICY bot_logs_self ON public.bot_logs FOR ALL
 - Вычисляет funding rate spread для каждой пары exchange A vs exchange B
 - Фильтры: min/max spread, exchanges, funding value, funding time, interval, history
 
+**Radar data per pair:**
+- coin, exchangeA, exchangeB
+- spread (current)
+- **F Spread APR** (annualized: spread × periods_per_day × 365)
+- fundingA, fundingB
+- intervalA, intervalB
+- nextFundingA, nextFundingB
+- **D/W trend** (day/week trend: up/down/flat — based on historical spread)
+
 **Acceptance criteria:**
 - [ ] GET `/api/radar?min_spread=0.01&exchanges=binance,bybit` — возвращает отсортированный список пар
-- [ ] Каждая пара: coin, exchangeA, exchangeB, spread, fundingA, fundingB, intervalA, intervalB, nextFundingA, nextFundingB
+- [ ] Каждая пара содержит все поля из списка выше
+- [ ] F Spread APR рассчитывается на сервере
+- [ ] D/W trend вычисляется из истории (сравнение среднего спреда 1d/7d назад с текущим)
 - [ ] Данные обновляются каждые 30 секунд
 - [ ] Фильтры работают на сервере
 
@@ -604,16 +615,61 @@ CREATE POLICY bot_logs_self ON public.bot_logs FOR ALL
 
 | # | File | Purpose | Lines (est.) |
 | - | ---- | ------- | ------------ |
-| 1 | `web/client/src/pages/Radar.tsx` | Page: filter panel + results table | 180 |
+| 1 | `web/client/src/pages/Radar.tsx` | Page: filter panel + results table + update interval selector | 200 |
 | 2 | `web/client/src/components/RadarFilters.tsx` | Filters: exchanges, min/max spread, funding, interval | 80 |
-| 3 | `web/client/src/components/RadarTable.tsx` | Sortable table: coin, exchanges, spread, funding, next time | 80 |
+| 3 | `web/client/src/components/RadarTable.tsx` | Sortable table with F Spread APR, D/W trend icons | 100 |
+| 4 | `web/client/src/components/UpdateIntervalSelector.tsx` | Selector: 1s / 2s / 5s / 10s update frequency | 30 |
 
 **Acceptance criteria:**
 - [ ] Отдельная вкладка "Radar" в навигации
 - [ ] Фильтры: multi-select exchanges, min/max spread, funding value range, interval (4h/8h), sort by
+- [ ] **F Spread APR** колонка — годовая доходность спреда
+- [ ] **D/W trend** — иконка вверх/вниз/нейтрально для каждой пары
+- [ ] **Выбор интервала обновления** — 1s / 2s / 5s / 10s
 - [ ] Клик на пару → подставляется в Dashboard (navigate + prefill setup)
 - [ ] Ручной ввод пары тоже возможен
-- [ ] Auto-refresh каждые 30 секунд
+- [ ] Auto-refresh с выбранным интервалом
+
+### 5.3 Watchlist [maxim + danil]
+
+Юзер добавляет пары в избранное — видит их графики спредов на одной странице.
+
+**Backend [danil]:**
+
+| # | File | Purpose | Lines (est.) |
+| - | ---- | ------- | ------------ |
+| 1 | `web/server-nest/src/watchlist/watchlist.module.ts` | Module | 10 |
+| 2 | `web/server-nest/src/watchlist/watchlist.controller.ts` | CRUD watchlist items | 40 |
+| 3 | `web/server-nest/src/watchlist/watchlist.service.ts` | Add/remove pairs, get with spread data | 60 |
+
+DB table (добавить в миграцию):
+```sql
+CREATE TABLE public.watchlist (
+  id BIGSERIAL PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  coin TEXT NOT NULL,
+  exchange_a TEXT NOT NULL,
+  exchange_b TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(user_id, coin, exchange_a, exchange_b)
+);
+ALTER TABLE public.watchlist ENABLE ROW LEVEL SECURITY;
+CREATE POLICY watchlist_self ON public.watchlist FOR ALL USING (user_id = auth.uid());
+```
+
+**Frontend [maxim]:**
+
+| # | File | Purpose | Lines (est.) |
+| - | ---- | ------- | ------------ |
+| 1 | `web/client/src/pages/Watchlist.tsx` | Page: grid of mini spread charts for saved pairs | 150 |
+| 2 | `web/client/src/components/WatchlistCard.tsx` | Card: mini spread chart + current spread + APR + actions | 80 |
+
+**Acceptance criteria:**
+- [ ] Кнопка "Add to Watchlist" в Radar и Dashboard
+- [ ] Страница Watchlist с grid мини-графиков спредов
+- [ ] Каждая карточка: coin, exchanges, текущий спред, APR, мини-график
+- [ ] Remove из watchlist
+- [ ] Live обновление через WebSocket
 
 ---
 
@@ -787,8 +843,9 @@ Phase 6 (UX + Extras) ───────────────── maxim,
 | 3.4 | Trading UI | maxim | 3.3 |
 | 4.1 | Monitoring backend | danil | 3.1 |
 | 4.2 | Monitoring frontend | maxim | 4.1 |
-| 5.1 | Radar backend | danil | 2.4 |
-| 5.2 | Radar frontend | maxim | 5.1 |
+| 5.1 | Radar backend (+ F Spread APR, D/W trend) | danil | 2.4 |
+| 5.2 | Radar frontend (+ APR, trend, update interval) | maxim | 5.1 |
+| 5.3 | Watchlist backend + frontend | danil + maxim | 2.4, 5.1 |
 | 6.1 | i18n | maxim | 2.7 |
 | 6.2 | Responsive | maxim | 2.7 |
 | 6.3 | Navigation + Roles | danil + maxim | 2.3, 2.7 |
