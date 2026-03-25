@@ -1,0 +1,237 @@
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { api } from '../lib/api'
+import { clearAuth, getUsername } from '../lib/auth'
+import { useWebSocket } from '../hooks/useWebSocket'
+import { useToast } from '../hooks/useToast'
+import SetupPanel from '../components/SetupPanel'
+import SpreadChart from '../components/SpreadChart'
+import FundingChart from '../components/FundingChart'
+import EntryPanel from '../components/EntryPanel'
+import KreackerLogo from '../components/KreackerLogo'
+
+interface SpreadPoint { time: number; value: number }
+interface FundingPoint { time: number; value: number }
+
+export default function Dashboard() {
+  const navigate = useNavigate()
+  const username = getUsername()
+  const { addToast } = useToast()
+
+  const [setup, setSetup] = useState<any>(null)
+  const [confirmedSpread, setConfirmedSpread] = useState<number | null>(null)
+  const [entryHistory, setEntryHistory] = useState<SpreadPoint[]>([])
+  const [exitHistory, setExitHistory] = useState<SpreadPoint[]>([])
+  const [fundingA, setFundingA] = useState<FundingPoint[]>([])
+  const [fundingB, setFundingB] = useState<FundingPoint[]>([])
+  const [nextFundingA, setNextFundingA] = useState<number | null>(null)
+  const [nextFundingB, setNextFundingB] = useState<number | null>(null)
+  const [intervalHoursA, setIntervalHoursA] = useState(8)
+  const [intervalHoursB, setIntervalHoursB] = useState(8)
+  const [liveEntry, setLiveEntry] = useState<number | null>(null)
+  const [liveExit, setLiveExit] = useState<number | null>(null)
+
+  const [showPanel, setShowPanel] = useState(true)
+  const [backfilling, setBackfilling] = useState(false)
+  const lastHistoryUpdateRef = useRef(0)
+
+  useEffect(() => {
+    api.getSetup().then(data => { if (data) loadSetupData(data) }).catch((e: any) => addToast(e?.message || 'Failed to load setup'))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleWsMessage = useCallback((msg: any) => {
+    const now = Math.floor(Date.now() / 1000)
+    if (msg.type === 'spread_update') {
+      setLiveEntry(msg.entrySpread)
+      setLiveExit(msg.exitSpread)
+      if (now - lastHistoryUpdateRef.current >= 2) {
+        lastHistoryUpdateRef.current = now
+        setEntryHistory(prev => [...prev.slice(-5000), { time: now, value: msg.entrySpread }])
+        setExitHistory(prev => [...prev.slice(-5000), { time: now, value: msg.exitSpread }])
+      }
+    }
+
+    if (msg.type === 'funding_update') {
+      const point: FundingPoint = { time: now, value: msg.rate }
+      if (msg.exchange === setup?.exchange_a) {
+        setFundingA(prev => [...prev.filter(p => Math.abs(p.time - point.time) > 60), point].slice(-500).sort((a, b) => a.time - b.time))
+        if (msg.nextTime) setNextFundingA(msg.nextTime)
+        if (msg.intervalHours) setIntervalHoursA(msg.intervalHours)
+      }
+      if (msg.exchange === setup?.exchange_b) {
+        setFundingB(prev => [...prev.filter(p => Math.abs(p.time - point.time) > 60), point].slice(-500).sort((a, b) => a.time - b.time))
+        if (msg.nextTime) setNextFundingB(msg.nextTime)
+        if (msg.intervalHours) setIntervalHoursB(msg.intervalHours)
+      }
+    }
+    if (msg.type === 'backfill_done') {
+      api.getSetup().then(data => { if (data) loadSetupData(data) }).catch((e: any) => addToast(e?.message || 'Failed to reload after backfill'))
+      setBackfilling(false)
+    }
+
+    if (msg.type === 'error_event') {
+      addToast(msg.message, msg.source)
+    }
+  }, [setup, addToast])
+
+  const { connected, send, reconnectCount } = useWebSocket(handleWsMessage)
+
+  function loadSetupData(data: any) {
+    if (!data) return
+    setSetup(data.setup)
+    if (data.setup?.entry_spread) setConfirmedSpread(data.setup.entry_spread)
+    setEntryHistory(data.spreadHistory?.length ? data.spreadHistory.map((p: any) => ({ time: p.timestamp, value: p.entry_spread })) : [])
+    setExitHistory(data.spreadHistory?.length ? data.spreadHistory.map((p: any) => ({ time: p.timestamp, value: p.exit_spread })) : [])
+    setFundingA(data.fundingA?.length ? data.fundingA.map((p: any) => ({ time: p.timestamp, value: p.funding_rate })) : [])
+    setFundingB(data.fundingB?.length ? data.fundingB.map((p: any) => ({ time: p.timestamp, value: p.funding_rate })) : [])
+    setIntervalHoursA(data.intervalHoursA ?? 8)
+    setIntervalHoursB(data.intervalHoursB ?? 8)
+  }
+
+  function handleSetupChange(newSetup: any) {
+    setSetup(newSetup)
+    setConfirmedSpread(null)
+    setEntryHistory([])
+    setExitHistory([])
+    setFundingA([])
+    setFundingB([])
+    setNextFundingA(null)
+    setNextFundingB(null)
+    setIntervalHoursA(8)
+    setIntervalHoursB(8)
+    setLiveEntry(null)
+    setLiveExit(null)
+
+    setBackfilling(true)
+    if (newSetup?.id) {
+      send({ type: 'subscribe', setupId: newSetup.id })
+    }
+    // Data loads ONLY on backfill_done via WebSocket — no api.getSetup() here
+  }
+
+  function handleLogout() {
+    api.logout().catch(() => {})
+    clearAuth()
+    navigate('/login')
+  }
+
+  const spreadLabel = setup
+    ? `${setup.coin} · ${setup.exchange_a} (${setup.action_a}) / ${setup.exchange_b} (${setup.action_b})`
+    : ''
+
+  return (
+    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
+
+      {/* ── Header ─────────────────────────────────────────── */}
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+
+        {/* Left: logo + status */}
+        <div className="flex items-center gap-3 min-w-0">
+          <KreackerLogo />
+          <div className="flex items-center gap-1.5">
+            <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${connected ? 'bg-green-500' : 'bg-amber-400 animate-pulse'}`} />
+            <span className={`text-xs hidden sm:inline ${connected ? 'text-green-600' : 'text-amber-500'}`}>
+              {connected ? 'Live' : `Reconnecting… (attempt ${reconnectCount})`}
+            </span>
+          </div>
+        </div>
+
+        {/* Center: navigation placeholder */}
+        <div />
+
+        {/* Right: user */}
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
+          <button
+            onClick={handleLogout}
+            className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      {/* ── Body ───────────────────────────────────────────── */}
+      <div className="flex flex-1 min-h-0">
+
+        {/* Sidebar: Setup + Entry */}
+        <div
+          className="flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-hidden transition-all duration-200"
+          style={{ width: showPanel ? 288 : 0 }}
+        >
+          <div className="w-72 h-full overflow-y-auto p-3 space-y-3">
+            <SetupPanel onSetupChange={handleSetupChange} initialSetup={setup} />
+            <EntryPanel
+              setup={setup}
+              confirmedSpread={confirmedSpread}
+              onConfirmed={(spread) => setConfirmedSpread(spread)}
+              onReset={() => setConfirmedSpread(null)}
+
+            />
+          </div>
+        </div>
+
+        {/* Toggle strip */}
+        <button
+          onClick={() => setShowPanel(v => !v)}
+          className="w-5 flex-shrink-0 bg-[#111111] border-r border-neutral-800 hover:bg-neutral-800 transition-colors flex items-center justify-center text-neutral-700 hover:text-neutral-300"
+          title={showPanel ? 'Hide sidebar (click to collapse)' : 'Show sidebar (click to expand)'}
+        >
+          <span className="text-[9px] select-none">{showPanel ? '◀' : '▶'}</span>
+        </button>
+
+        {/* Charts area */}
+        <div className="flex-1 min-w-0 overflow-y-auto">
+          {!setup?.coin ? (
+            <div className="h-full flex items-center justify-center">
+              <div className="text-center">
+                <p className="text-neutral-500 font-medium mb-5">Select a pair to start</p>
+                <div className="space-y-3 text-left">
+                  {[
+                    'Enter a coin ticker (BTC, ETH…)',
+                    'Select exchanges and position types',
+                    'Click Start Monitoring',
+                  ].map((step, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <span className="w-6 h-6 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-500 text-xs flex items-center justify-center flex-shrink-0">
+                        {i + 1}
+                      </span>
+                      <span className="text-sm text-neutral-600">{step}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 space-y-3">
+              {backfilling && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-lg text-xs text-neutral-400">
+                  <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />
+                  Loading history…
+                </div>
+              )}
+              <SpreadChart
+                key={`spread-${setup?.updated_at}`}
+                entryHistory={entryHistory}
+                exitHistory={exitHistory}
+                confirmedSpread={confirmedSpread}
+                label={spreadLabel}
+              />
+              <FundingChart
+                key={`funding-${setup?.updated_at}`}
+                fundingA={fundingA}
+                fundingB={fundingB}
+                exchangeA={setup?.exchange_a}
+                exchangeB={setup?.exchange_b}
+                nextFundingA={nextFundingA}
+                nextFundingB={nextFundingB}
+                intervalHoursA={intervalHoursA}
+                intervalHoursB={intervalHoursB}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
