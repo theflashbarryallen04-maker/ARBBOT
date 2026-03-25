@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 import KreackerLogo from '../components/KreackerLogo'
+import Navigation from '../components/Navigation'
 import BalanceTable from '../components/BalanceTable'
 import PositionTable from '../components/PositionTable'
 import OrderHistory from '../components/OrderHistory'
@@ -10,16 +12,17 @@ import PnLSummary from '../components/PnLSummary'
 
 type Tab = 'balances' | 'positions' | 'orders' | 'pnl'
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'balances', label: 'Balances' },
-  { key: 'positions', label: 'Positions' },
-  { key: 'orders', label: 'Orders' },
-  { key: 'pnl', label: 'P&L' },
+const TAB_KEYS: { key: Tab; labelKey: string }[] = [
+  { key: 'balances', labelKey: 'monitoring.balances' },
+  { key: 'positions', labelKey: 'monitoring.positions' },
+  { key: 'orders', labelKey: 'monitoring.orders' },
+  { key: 'pnl', labelKey: 'monitoring.pnl' },
 ]
 
 export default function Monitoring() {
   const navigate = useNavigate()
   const username = getUsername()
+  const { t } = useTranslation()
 
   const [activeTab, setActiveTab] = useState<Tab>('balances')
   const [loading, setLoading] = useState(false)
@@ -59,7 +62,7 @@ export default function Monitoring() {
           <KreackerLogo />
         </div>
 
-        <div />
+        <Navigation />
 
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
@@ -67,7 +70,7 @@ export default function Monitoring() {
             onClick={handleLogout}
             className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
           >
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
       </header>
@@ -78,20 +81,20 @@ export default function Monitoring() {
 
           {/* Page title + Refresh */}
           <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-2">
-            <h1 className="text-lg sm:text-xl font-semibold text-white">Monitoring</h1>
+            <h1 className="text-lg sm:text-xl font-semibold text-white">{t('monitoring.title')}</h1>
             <button
               onClick={handleRefresh}
               disabled={loading}
               className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {loading ? 'Refreshing...' : 'Refresh'}
+              {loading ? t('monitoring.refreshing') : t('monitoring.refresh')}
             </button>
           </div>
 
           {/* Tab bar */}
           <div className="overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0 mb-4 sm:mb-6">
             <div className="flex gap-0 border-b border-neutral-800 min-w-max sm:min-w-0">
-              {TABS.map(tab => (
+              {TAB_KEYS.map(tab => (
                 <button
                   key={tab.key}
                   onClick={() => setActiveTab(tab.key)}
@@ -101,7 +104,7 @@ export default function Monitoring() {
                       : 'border-transparent text-neutral-500 hover:text-neutral-300'
                   }`}
                 >
-                  {tab.label}
+                  {t(tab.labelKey)}
                 </button>
               ))}
             </div>
@@ -111,7 +114,7 @@ export default function Monitoring() {
           <div className="bg-[#141414] border border-neutral-800 rounded-lg overflow-hidden w-full">
             {loading ? (
               <div className="flex items-center justify-center py-16">
-                <span className="text-neutral-500 text-sm">Loading...</span>
+                <span className="text-neutral-500 text-sm">{t('common.loading')}</span>
               </div>
             ) : (
               <>

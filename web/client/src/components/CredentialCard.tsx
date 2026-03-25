@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface Credential {
   id: number
   exchange: string
@@ -13,6 +15,7 @@ interface Props {
 }
 
 export default function CredentialCard({ credential, onVerify, onDelete }: Props) {
+  const { t } = useTranslation()
   const displayDate = new Date(credential.created_at).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -36,7 +39,7 @@ export default function CredentialCard({ credential, onVerify, onDelete }: Props
       </div>
 
       <p className="text-neutral-400 text-xs mb-4">
-        Label: <span className="text-neutral-300">{credential.label}</span>
+        {t('credentials.label')}: <span className="text-neutral-300">{credential.label}</span>
       </p>
 
       <div className="flex items-center gap-2">
@@ -45,14 +48,14 @@ export default function CredentialCard({ credential, onVerify, onDelete }: Props
             onClick={() => onVerify(credential.id)}
             className="px-3 py-1.5 rounded text-sm text-blue-400 border border-blue-500/30 hover:border-blue-500 hover:bg-blue-500/10 transition-colors"
           >
-            Verify
+            {t('credentials.verify')}
           </button>
         )}
         <button
           onClick={() => onDelete(credential.id)}
           className="px-3 py-1.5 rounded text-sm text-red-400 border border-red-500/30 hover:border-red-500 hover:bg-red-500/10 transition-colors"
         >
-          Delete
+          {t('credentials.delete')}
         </button>
       </div>
     </div>

@@ -5,18 +5,23 @@
     "monitoring": "Monitoring",
     "radar": "Radar",
     "credentials": "Credentials",
+    "watchlist": "Watchlist",
     "admin": "Admin",
     "logout": "Logout"
   },
   "auth": {
+    "title": "Kreaker",
+    "subtitle": "Spread Monitor",
     "login": "Login",
     "register": "Register",
     "username": "Username",
     "password": "Password",
     "sitePassword": "Site Password",
     "loginBtn": "Sign In",
+    "signingIn": "Signing in...",
     "registerBtn": "Sign Up",
-    "noAccount": "Don't have an account?",
+    "registering": "Registering...",
+    "noAccount": "No account?",
     "haveAccount": "Already have an account?"
   },
   "dashboard": {
@@ -32,7 +37,14 @@
     "confirm": "Confirm",
     "reset": "Reset",
     "entrySpread": "Entry Spread",
-    "currentSpread": "Current Spread"
+    "currentSpread": "Current Spread",
+    "selectPair": "Select a pair to start",
+    "step1": "Enter a coin ticker (BTC, ETH…)",
+    "step2": "Select exchanges and position types",
+    "step3": "Click Start Monitoring",
+    "live": "Live",
+    "reconnecting": "Reconnecting… (attempt {{count}})",
+    "loadingHistory": "Loading history…"
   },
   "credentials": {
     "title": "API Credentials",
@@ -41,14 +53,15 @@
     "label": "Label",
     "apiKey": "API Key",
     "apiSecret": "API Secret",
-    "passphrase": "Passphrase (optional)",
-    "password": "Your Password",
+    "passphrase": "Passphrase",
+    "password": "Password",
     "passwordHint": "Used to encrypt your keys. Server never stores it.",
+    "passwordDecrypt": "Used to decrypt your stored credentials.",
     "verify": "Verify",
     "delete": "Delete",
     "verified": "Verified",
     "notVerified": "Not verified",
-    "deleteConfirm": "Are you sure you want to delete these credentials?",
+    "deleteConfirm": "Delete this credential? This cannot be undone.",
     "noCredentials": "No API credentials added yet"
   },
   "trading": {
@@ -56,15 +69,17 @@
     "createBot": "Create Bot",
     "coin": "Coin",
     "exchangeA": "Exchange A",
+    "actionA": "Action A",
     "exchangeB": "Exchange B",
+    "actionB": "Action B",
     "mode": "Mode",
     "open": "Open",
     "close": "Close",
     "dual": "Dual",
     "leverage": "Leverage",
-    "chunkSize": "Chunk Size",
-    "totalSize": "Total Size",
-    "entrySpread": "Entry Spread",
+    "chunkSize": "Chunk Size (USDT)",
+    "totalSize": "Total Size (USDT)",
+    "entrySpread": "Entry Spread %",
     "status": "Status",
     "running": "Running",
     "stopped": "Stopped",
@@ -72,10 +87,15 @@
     "error": "Error",
     "start": "Start",
     "stop": "Stop",
+    "delete": "Delete",
     "logs": "Logs",
     "filled": "Filled",
+    "progress": "Progress",
     "duration": "Duration",
-    "noBots": "No bots created yet"
+    "noBots": "No bots created yet",
+    "stopConfirm": "Stop this bot? Active orders will be cancelled.",
+    "deleteConfirm": "Delete this bot? This cannot be undone.",
+    "create": "Create"
   },
   "monitoring": {
     "title": "Monitoring",
@@ -99,12 +119,18 @@
     "type": "Type",
     "price": "Price",
     "fees": "Fees",
-    "realized": "Realized",
-    "unrealized": "Unrealized",
-    "fundingPnl": "Funding",
+    "realized": "Realized P&L",
+    "unrealized": "Unrealized P&L",
+    "fundingPnl": "Funding P&L",
     "netPnl": "Net P&L",
     "refresh": "Refresh",
-    "noData": "No data available. Add credentials first."
+    "refreshing": "Refreshing...",
+    "noData": "No data available. Add credentials first.",
+    "noBalances": "No balances — connect API credentials first",
+    "noPositions": "No open positions",
+    "noOrders": "No order history",
+    "noPnl": "No P&L data available",
+    "status": "Status"
   },
   "radar": {
     "title": "Pair Radar",
@@ -115,13 +141,29 @@
     "maxSpread": "Max Spread %",
     "interval": "Interval",
     "sortBy": "Sort by",
-    "spread": "Spread",
+    "coin": "Coin",
+    "exchangeA": "Exchange A",
+    "exchangeB": "Exchange B",
+    "spread": "Spread %",
+    "apr": "APR",
+    "trend": "D/W",
     "fundingA": "Funding A",
     "fundingB": "Funding B",
     "nextFunding": "Next Funding",
+    "action": "Action",
     "selectPair": "Select",
-    "noPairs": "No pairs found matching filters",
-    "autoRefresh": "Auto-refresh: 30s"
+    "noPairs": "No pairs found matching your filters.",
+    "autoRefresh": "Auto-refresh: 30s",
+    "refresh": "Refresh:",
+    "lastUpdated": "Last updated:"
+  },
+  "watchlist": {
+    "empty": "Your watchlist is empty",
+    "hint": "Add pairs from the Radar page to track them here"
+  },
+  "botLogs": {
+    "loading": "Loading logs…",
+    "empty": "No logs available for this bot."
   },
   "common": {
     "save": "Save",
@@ -132,6 +174,7 @@
     "success": "Success",
     "confirm": "Confirm",
     "search": "Search",
-    "all": "All"
+    "all": "All",
+    "create": "Create"
   }
 }

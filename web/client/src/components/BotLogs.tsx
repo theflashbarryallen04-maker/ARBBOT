@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 
 interface BotLog {
@@ -26,6 +27,7 @@ const LEVEL_BADGES: Record<BotLog['level'], string> = {
 export default function BotLogs({ botId }: Props) {
   const [logs, setLogs] = useState<BotLog[]>([])
   const [loading, setLoading] = useState(true)
+  const { t } = useTranslation()
 
   useEffect(() => {
     api.getBotLogs(botId)
@@ -37,7 +39,7 @@ export default function BotLogs({ botId }: Props) {
   if (loading) {
     return (
       <div className="px-4 py-3 text-neutral-500 text-xs">
-        Loading logs…
+        {t('botLogs.loading')}
       </div>
     )
   }
@@ -45,7 +47,7 @@ export default function BotLogs({ botId }: Props) {
   if (logs.length === 0) {
     return (
       <div className="px-4 py-3 text-neutral-500 text-xs">
-        No logs available for this bot.
+        {t('botLogs.empty')}
       </div>
     )
   }

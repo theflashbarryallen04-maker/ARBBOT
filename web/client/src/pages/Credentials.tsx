@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 import { useToast } from '../hooks/useToast'
 import AddCredentialModal from '../components/AddCredentialModal'
 import CredentialCard from '../components/CredentialCard'
 import KreackerLogo from '../components/KreackerLogo'
+import Navigation from '../components/Navigation'
 
 interface Credential {
   id: number
@@ -19,6 +21,7 @@ export default function Credentials() {
   const navigate = useNavigate()
   const username = getUsername()
   const { addToast } = useToast()
+  const { t } = useTranslation()
 
   const [credentials, setCredentials] = useState<Credential[]>([])
   const [showAddModal, setShowAddModal] = useState(false)
@@ -50,7 +53,7 @@ export default function Credentials() {
   }
 
   function handleDelete(id: number) {
-    if (!confirm('Delete this credential? This cannot be undone.')) return
+    if (!confirm(t('credentials.deleteConfirm'))) return
     api.deleteCredential(id)
       .then(() => setCredentials(prev => prev.filter(c => c.id !== id)))
       .catch((e: any) => addToast(e?.message || 'Failed to delete credential', 'credentials'))
@@ -71,7 +74,7 @@ export default function Credentials() {
           <KreackerLogo />
         </div>
 
-        <div />
+        <Navigation />
 
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
@@ -79,7 +82,7 @@ export default function Credentials() {
             onClick={handleLogout}
             className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
           >
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
       </header>
@@ -90,24 +93,24 @@ export default function Credentials() {
 
           {/* Page title + action */}
           <div className="flex items-center justify-between mb-6">
-            <h1 className="text-xl font-semibold text-white">API Credentials</h1>
+            <h1 className="text-xl font-semibold text-white">{t('credentials.title')}</h1>
             <button
               onClick={() => setShowAddModal(true)}
               className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
             >
-              Add Credentials
+              {t('credentials.add')}
             </button>
           </div>
 
           {/* Grid / empty state */}
           {credentials.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24">
-              <p className="text-neutral-500 mb-4">No API credentials added yet</p>
+              <p className="text-neutral-500 mb-4">{t('credentials.noCredentials')}</p>
               <button
                 onClick={() => setShowAddModal(true)}
                 className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
               >
-                Add Credentials
+                {t('credentials.add')}
               </button>
             </div>
           ) : (

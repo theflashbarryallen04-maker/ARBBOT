@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { RadarFiltersState } from '../pages/Radar'
 
 const EXCHANGES = ['binance', 'bybit', 'okx', 'gate', 'mexc', 'phemex', 'bingx', 'bitget', 'kucoin']
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export default function RadarFilters({ filters, onChange }: Props) {
+  const { t } = useTranslation()
 
   function toggleExchange(ex: string) {
     const current = filters.exchanges
@@ -22,7 +24,7 @@ export default function RadarFilters({ filters, onChange }: Props) {
 
       {/* Exchanges row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-        <span className="text-xs text-neutral-500 sm:w-20 flex-shrink-0">Exchanges</span>
+        <span className="text-xs text-neutral-500 sm:w-20 flex-shrink-0">{t('radar.exchanges')}</span>
         <div className="flex flex-wrap gap-x-3 gap-y-2">
         {EXCHANGES.map(ex => (
           <label key={ex} className="flex items-center gap-1 cursor-pointer select-none">
@@ -43,57 +45,49 @@ export default function RadarFilters({ filters, onChange }: Props) {
       {/* Numeric filters + selects row */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 flex-wrap">
 
-        {/* Min Spread */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">Min Spread %</span>
+          <span className="text-xs text-neutral-500">{t('radar.minSpread')}</span>
           <input
-            type="number"
-            step="0.01"
-            min={0}
+            type="number" step="0.01" min={0}
             value={filters.minSpread}
             onChange={e => onChange({ ...filters, minSpread: parseFloat(e.target.value) || 0 })}
             className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           />
         </div>
 
-        {/* Max Spread */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">Max Spread %</span>
+          <span className="text-xs text-neutral-500">{t('radar.maxSpread')}</span>
           <input
-            type="number"
-            step="0.01"
-            min={0}
+            type="number" step="0.01" min={0}
             value={filters.maxSpread}
             onChange={e => onChange({ ...filters, maxSpread: parseFloat(e.target.value) || 100 })}
             className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           />
         </div>
 
-        {/* Interval */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">Interval</span>
+          <span className="text-xs text-neutral-500">{t('radar.interval')}</span>
           <select
             value={filters.interval}
             onChange={e => onChange({ ...filters, interval: e.target.value as RadarFiltersState['interval'] })}
             className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           >
-            <option value="all">All</option>
+            <option value="all">{t('common.all')}</option>
             <option value="4h">4h</option>
             <option value="8h">8h</option>
           </select>
         </div>
 
-        {/* Sort by */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">Sort by</span>
+          <span className="text-xs text-neutral-500">{t('radar.sortBy')}</span>
           <select
             value={filters.sortBy}
             onChange={e => onChange({ ...filters, sortBy: e.target.value as RadarFiltersState['sortBy'] })}
             className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           >
-            <option value="spread">Spread</option>
-            <option value="fundingA">Funding A</option>
-            <option value="fundingB">Funding B</option>
+            <option value="spread">{t('radar.spread')}</option>
+            <option value="fundingA">{t('radar.fundingA')}</option>
+            <option value="fundingB">{t('radar.fundingB')}</option>
           </select>
         </div>
       </div>

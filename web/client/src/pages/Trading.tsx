@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 import { useToast } from '../hooks/useToast'
 import CreateBotModal from '../components/CreateBotModal'
 import BotCard from '../components/BotCard'
 import KreackerLogo from '../components/KreackerLogo'
+import Navigation from '../components/Navigation'
 
 interface Bot {
   id: number
@@ -30,6 +32,7 @@ export default function Trading() {
   const navigate = useNavigate()
   const username = getUsername()
   const { addToast } = useToast()
+  const { t } = useTranslation()
 
   const [bots, setBots] = useState<Bot[]>([])
   const [loading, setLoading] = useState(true)
@@ -59,14 +62,14 @@ export default function Trading() {
   }
 
   function handleStop(id: number) {
-    if (!confirm('Stop this bot? Active orders will be cancelled.')) return
+    if (!confirm(t('trading.stopConfirm'))) return
     api.stopBot(id)
       .then(updated => setBots(prev => prev.map(b => b.id === id ? { ...b, ...updated } : b)))
       .catch((e: any) => addToast(e?.message || 'Failed to stop bot', 'trading'))
   }
 
   function handleDelete(id: number) {
-    if (!confirm('Delete this bot? This cannot be undone.')) return
+    if (!confirm(t('trading.deleteConfirm'))) return
     api.deleteBot(id)
       .then(() => setBots(prev => prev.filter(b => b.id !== id)))
       .catch((e: any) => addToast(e?.message || 'Failed to delete bot', 'trading'))
@@ -91,7 +94,7 @@ export default function Trading() {
           <KreackerLogo />
         </div>
 
-        <div />
+        <Navigation />
 
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
@@ -99,7 +102,7 @@ export default function Trading() {
             onClick={handleLogout}
             className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
           >
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
       </header>
@@ -110,12 +113,12 @@ export default function Trading() {
 
           {/* Page title + action */}
           <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-2">
-            <h1 className="text-lg sm:text-xl font-semibold text-white">Trading</h1>
+            <h1 className="text-lg sm:text-xl font-semibold text-white">{t('trading.title')}</h1>
             <button
               onClick={() => setShowCreateModal(true)}
               className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors flex-shrink-0"
             >
-              Create Bot
+              {t('trading.createBot')}
             </button>
           </div>
 
@@ -142,12 +145,12 @@ export default function Trading() {
             </div>
           ) : bots.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24">
-              <p className="text-neutral-500 mb-4">No bots created yet</p>
+              <p className="text-neutral-500 mb-4">{t('trading.noBots')}</p>
               <button
                 onClick={() => setShowCreateModal(true)}
                 className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
               >
-                Create Bot
+                {t('trading.createBot')}
               </button>
             </div>
           ) : (

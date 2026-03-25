@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { clearAuth, getUsername } from '../lib/auth'
 import { useWebSocket } from '../hooks/useWebSocket'
@@ -9,14 +9,19 @@ import SpreadChart from '../components/SpreadChart'
 import FundingChart from '../components/FundingChart'
 import EntryPanel from '../components/EntryPanel'
 import KreackerLogo from '../components/KreackerLogo'
+import Navigation from '../components/Navigation'
+import { useTranslation } from 'react-i18next'
 
 interface SpreadPoint { time: number; value: number }
 interface FundingPoint { time: number; value: number }
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const location = useLocation()
   const username = getUsername()
   const { addToast } = useToast()
+  const { t } = useTranslation()
+  const prefillSetup = (location.state as any)?.prefillSetup ?? null
 
   const [setup, setSetup] = useState<any>(null)
   const [confirmedSpread, setConfirmedSpread] = useState<number | null>(null)
@@ -131,13 +136,13 @@ export default function Dashboard() {
           <div className="flex items-center gap-1.5">
             <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${connected ? 'bg-green-500' : 'bg-amber-400 animate-pulse'}`} />
             <span className={`text-xs hidden sm:inline ${connected ? 'text-green-600' : 'text-amber-500'}`}>
-              {connected ? 'Live' : `Reconnecting… (attempt ${reconnectCount})`}
+              {connected ? t('dashboard.live') : t('dashboard.reconnecting', { count: reconnectCount })}
             </span>
           </div>
         </div>
 
-        {/* Center: navigation placeholder */}
-        <div />
+        {/* Center: navigation */}
+        <Navigation />
 
         {/* Right: user */}
         <div className="flex items-center gap-3 min-w-0">
@@ -146,7 +151,7 @@ export default function Dashboard() {
             onClick={handleLogout}
             className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
           >
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
       </header>
@@ -166,7 +171,7 @@ export default function Dashboard() {
               className="fixed inset-y-12 left-0 w-full z-20 sm:relative sm:inset-auto sm:w-72 sm:z-auto flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-y-auto"
             >
               <div className="p-3 space-y-3">
-                <SetupPanel onSetupChange={handleSetupChange} initialSetup={setup} />
+                <SetupPanel onSetupChange={handleSetupChange} initialSetup={prefillSetup ?? setup} />
                 <EntryPanel
                   setup={setup}
                   confirmedSpread={confirmedSpread}
@@ -192,12 +197,12 @@ export default function Dashboard() {
           {!setup?.coin ? (
             <div className="h-full flex items-center justify-center">
               <div className="text-center">
-                <p className="text-neutral-500 font-medium mb-5">Select a pair to start</p>
+                <p className="text-neutral-500 font-medium mb-5">{t('dashboard.selectPair')}</p>
                 <div className="space-y-3 text-left">
                   {[
-                    'Enter a coin ticker (BTC, ETH…)',
-                    'Select exchanges and position types',
-                    'Click Start Monitoring',
+                    t('dashboard.step1'),
+                    t('dashboard.step2'),
+                    t('dashboard.step3'),
                   ].map((step, i) => (
                     <div key={i} className="flex items-center gap-3">
                       <span className="w-6 h-6 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-500 text-xs flex items-center justify-center flex-shrink-0">
@@ -214,7 +219,7 @@ export default function Dashboard() {
               {backfilling && (
                 <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-lg text-xs text-neutral-400">
                   <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />
-                  Loading history…
+                  {t('dashboard.loadingHistory')}
                 </div>
               )}
               <SpreadChart

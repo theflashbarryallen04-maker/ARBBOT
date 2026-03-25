@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 type OrderStatus = 'filled' | 'partial' | 'cancelled'
 
 interface Order {
@@ -36,10 +38,12 @@ function fmtPrice(v: number): string {
 }
 
 export default function OrderHistory({ data = [] }: Props) {
+  const { t } = useTranslation()
+
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center py-16">
-        <p className="text-neutral-500 text-sm">No order history</p>
+        <p className="text-neutral-500 text-sm">{t('monitoring.noOrders')}</p>
       </div>
     )
   }
@@ -51,15 +55,15 @@ export default function OrderHistory({ data = [] }: Props) {
       <table className="w-full text-sm min-w-[720px]">
         <thead className="sticky top-0 bg-[#141414]">
           <tr className="text-neutral-500 text-xs border-b border-neutral-800">
-            <th className="text-left py-2 px-3 font-medium">Time</th>
-            <th className="text-left py-2 px-3 font-medium">Exchange</th>
-            <th className="text-left py-2 px-3 font-medium">Coin</th>
-            <th className="text-left py-2 px-3 font-medium">Side</th>
-            <th className="text-left py-2 px-3 font-medium">Type</th>
-            <th className="text-right py-2 px-3 font-medium">Price</th>
-            <th className="text-right py-2 px-3 font-medium">Size</th>
-            <th className="text-left py-2 px-3 font-medium">Status</th>
-            <th className="text-right py-2 px-3 font-medium">Fees</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.time')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.exchange')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.coin')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.side')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.type')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.price')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.size')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.status')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.fees')}</th>
           </tr>
         </thead>
         <tbody>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { RadarPair } from '../pages/Radar'
 
 interface Props {
@@ -22,14 +23,30 @@ function formatRate(rate: number): string {
   return `${(rate * 100).toFixed(4)}%`
 }
 
-const COLUMNS = ['Coin', 'Exchange A', 'Exchange B', 'Spread %', 'Funding A', 'Funding B', 'Interval', 'Next Funding', 'Action']
+function trendIcon(trend?: 'up' | 'down' | 'flat'): string {
+  if (trend === 'up') return '↑'
+  if (trend === 'down') return '↓'
+  return '—'
+}
+
+function trendColor(trend?: 'up' | 'down' | 'flat'): string {
+  if (trend === 'up') return 'text-green-400'
+  if (trend === 'down') return 'text-red-400'
+  return 'text-neutral-600'
+}
+
+const COL_KEYS = [
+  'radar.coin', 'radar.exchangeA', 'radar.exchangeB', 'radar.spread',
+  'radar.apr', 'radar.trend', 'radar.fundingA', 'radar.fundingB',
+  'radar.interval', 'radar.nextFunding', 'radar.action',
+]
 
 export default function RadarTable({ pairs, onSelect }: Props) {
   const [, setTick] = useState(0)
+  const { t } = useTranslation()
 
-  // Tick every second to keep countdowns live
   useEffect(() => {
-    const id = setInterval(() => setTick(t => t + 1), 1000)
+    const id = setInterval(() => setTick(v => v + 1), 1000)
     return () => clearInterval(id)
   }, [])
 
@@ -41,9 +58,9 @@ export default function RadarTable({ pairs, onSelect }: Props) {
         <table className="w-full min-w-[700px] text-left">
           <thead>
             <tr className="border-b border-neutral-800">
-              {COLUMNS.map(col => (
-                <th key={col} className="px-3 py-2 text-xs font-medium text-neutral-500 whitespace-nowrap">
-                  {col}
+              {COL_KEYS.map(key => (
+                <th key={key} className="px-3 py-2 text-xs font-medium text-neutral-500 whitespace-nowrap">
+                  {t(key)}
                 </th>
               ))}
             </tr>
@@ -54,6 +71,8 @@ export default function RadarTable({ pairs, onSelect }: Props) {
               const spreadColor = spreadPct >= 0 ? 'text-green-400' : 'text-red-400'
               const fundingAColor = pair.fundingA >= 0 ? 'text-green-400' : 'text-red-400'
               const fundingBColor = pair.fundingB >= 0 ? 'text-green-400' : 'text-red-400'
+              const avgInterval = (pair.intervalA + pair.intervalB) / 2
+              const apr = pair.spread * (24 / avgInterval) * 365 * 100
 
               return (
                 <tr
@@ -65,6 +84,14 @@ export default function RadarTable({ pairs, onSelect }: Props) {
                   <td className="px-3 py-2 text-xs text-neutral-400">{pair.exchangeB}</td>
                   <td className={`px-3 py-2 text-xs tabular-nums ${spreadColor}`}>
                     {spreadPct.toFixed(4)}%
+                  </td>
+                  <td className={`px-3 py-2 text-xs tabular-nums ${apr >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {apr.toFixed(1)}%
+                  </td>
+                  <td className="px-3 py-2 text-xs whitespace-nowrap">
+                    <span className={trendColor(pair.trendD)} title="Daily">{trendIcon(pair.trendD)}</span>
+                    <span className="text-neutral-700 mx-0.5">/</span>
+                    <span className={trendColor(pair.trendW)} title="Weekly">{trendIcon(pair.trendW)}</span>
                   </td>
                   <td className={`px-3 py-2 text-xs tabular-nums ${fundingAColor}`}>
                     {formatRate(pair.fundingA)}
@@ -85,7 +112,7 @@ export default function RadarTable({ pairs, onSelect }: Props) {
                       onClick={() => onSelect(pair)}
                       className="text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-0.5 rounded border border-neutral-800 hover:border-neutral-600"
                     >
-                      Select
+                      {t('radar.selectPair')}
                     </button>
                   </td>
                 </tr>

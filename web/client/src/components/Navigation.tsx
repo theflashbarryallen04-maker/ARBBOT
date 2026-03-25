@@ -1,19 +1,22 @@
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 
-const NAV_ITEMS = [
-  { path: '/', label: 'Dashboard' },
-  { path: '/trading', label: 'Trading' },
-  { path: '/monitoring', label: 'Monitoring' },
-  { path: '/radar', label: 'Radar' },
-  { path: '/credentials', label: 'Credentials' },
+const NAV_ITEMS: { path: string; labelKey: string }[] = [
+  { path: '/', labelKey: 'nav.dashboard' },
+  { path: '/trading', labelKey: 'nav.trading' },
+  { path: '/monitoring', labelKey: 'nav.monitoring' },
+  { path: '/radar', labelKey: 'nav.radar' },
+  { path: '/watchlist', labelKey: 'nav.watchlist' },
+  { path: '/credentials', labelKey: 'nav.credentials' },
 ]
 
 export default function Navigation() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { t } = useTranslation()
 
   return (
-    <nav className="flex items-center gap-1 bg-[#141414] border border-neutral-800 rounded-lg p-1">
+    <nav className="hidden sm:flex items-center gap-1 bg-[#141414] border border-neutral-800 rounded-lg p-1">
       {NAV_ITEMS.map(item => {
         const isActive = item.path === '/'
           ? location.pathname === '/'
@@ -28,7 +31,7 @@ export default function Navigation() {
                 : 'text-neutral-500 hover:text-neutral-300'
             }`}
           >
-            {item.label}
+            {t(item.labelKey)}
           </button>
         )
       })}

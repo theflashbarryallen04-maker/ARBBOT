@@ -91,4 +91,11 @@ export const api = {
   // Radar
   getRadarPairs: (params?: { minSpread?: number; minApr?: number; exchanges?: string }) =>
     request<any[]>(`/radar${params ? `?${new URLSearchParams(params as any).toString()}` : ''}`),
+
+  // Watchlist
+  getWatchlist: () => request<any[]>('/watchlist'),
+  addToWatchlist: (data: { coin: string; exchangeA: string; exchangeB: string }) =>
+    request<any>('/watchlist', { method: 'POST', body: JSON.stringify(data) }),
+  removeFromWatchlist: (id: number) =>
+    request<{ ok: boolean }>(`/watchlist/${id}`, { method: 'DELETE' }),
 }

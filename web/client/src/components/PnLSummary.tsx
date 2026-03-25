@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface PnLData {
   realized: number
   unrealized: number
@@ -34,21 +36,23 @@ function PnLCard({ label, value, large }: CardProps) {
 }
 
 export default function PnLSummary({ data }: Props) {
+  const { t } = useTranslation()
+
   if (!data) {
     return (
       <div className="flex items-center justify-center py-10">
-        <p className="text-neutral-500 text-sm">No P&L data available</p>
+        <p className="text-neutral-500 text-sm">{t('monitoring.noPnl')}</p>
       </div>
     )
   }
 
   return (
     <div className="flex flex-wrap gap-4">
-      <PnLCard label="Realized P&L" value={data.realized} />
-      <PnLCard label="Unrealized P&L" value={data.unrealized} />
-      <PnLCard label="Funding P&L" value={data.funding} />
-      <PnLCard label="Fees" value={data.fees} />
-      <PnLCard label="Net P&L" value={data.net} large />
+      <PnLCard label={t('monitoring.realized')} value={data.realized} />
+      <PnLCard label={t('monitoring.unrealized')} value={data.unrealized} />
+      <PnLCard label={t('monitoring.fundingPnl')} value={data.funding} />
+      <PnLCard label={t('monitoring.fees')} value={data.fees} />
+      <PnLCard label={t('monitoring.netPnl')} value={data.net} large />
     </div>
   )
 }

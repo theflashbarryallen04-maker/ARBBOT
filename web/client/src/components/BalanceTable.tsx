@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface Balance {
   exchange: string
   asset: string
@@ -20,10 +22,12 @@ function fmtUsd(v: number): string {
 }
 
 export default function BalanceTable({ data = [] }: Props) {
+  const { t } = useTranslation()
+
   if (data.length === 0) {
     return (
       <div className="flex items-center justify-center py-16">
-        <p className="text-neutral-500 text-sm">No balances — connect API credentials first</p>
+        <p className="text-neutral-500 text-sm">{t('monitoring.noBalances')}</p>
       </div>
     )
   }
@@ -33,12 +37,12 @@ export default function BalanceTable({ data = [] }: Props) {
       <table className="w-full text-sm min-w-[540px]">
         <thead className="sticky top-0 bg-[#141414]">
           <tr className="text-neutral-500 text-xs border-b border-neutral-800">
-            <th className="text-left py-2 px-3 font-medium">Exchange</th>
-            <th className="text-left py-2 px-3 font-medium">Asset</th>
-            <th className="text-right py-2 px-3 font-medium">Free</th>
-            <th className="text-right py-2 px-3 font-medium">Locked</th>
-            <th className="text-right py-2 px-3 font-medium">Total</th>
-            <th className="text-right py-2 px-3 font-medium">USD Value</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.exchange')}</th>
+            <th className="text-left py-2 px-3 font-medium">{t('monitoring.asset')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.free')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.locked')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.total')}</th>
+            <th className="text-right py-2 px-3 font-medium">{t('monitoring.usdValue')}</th>
           </tr>
         </thead>
         <tbody>
