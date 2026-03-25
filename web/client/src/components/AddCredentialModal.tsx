@@ -34,8 +34,8 @@ export default function AddCredentialModal({ onClose, onSave }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="w-full max-w-md bg-dark-800 border border-neutral-800 rounded-xl p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+      <div className="w-full max-w-md bg-dark-800 border border-neutral-800 rounded-xl p-4 sm:p-6 shadow-xl">
         <h2 className="text-lg font-semibold text-white mb-5">Add API Credentials</h2>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -124,17 +124,17 @@ export default function AddCredentialModal({ onClose, onSave }: Props) {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 sm:gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded text-sm text-neutral-400 border border-neutral-700 hover:border-neutral-500 hover:text-neutral-200 transition-colors"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded text-sm text-neutral-400 border border-neutral-700 hover:border-neutral-500 hover:text-neutral-200 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+              className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
             >
               Save
             </button>

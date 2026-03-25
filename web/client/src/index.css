@@ -2,10 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
+html, body {
   background-color: #0d0d0d;
   color: #e5e5e5;
   font-family: 'Inter', system-ui, sans-serif;
+  overflow-x: hidden;
 }
 
 * { box-sizing: border-box; }
@@ -19,3 +20,7 @@ body {
   to { transform: translateX(0); opacity: 1; }
 }
 .animate-slide-in { animation: slide-in-right 0.2s ease-out; }
+
+@layer utilities {
+  .touch-pan-x-y { touch-action: pan-x pan-y; }
+}

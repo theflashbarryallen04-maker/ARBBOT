@@ -46,7 +46,7 @@ export default function Monitoring() {
     <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
 
       {/* -- Header -------------------------------------------------- */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <KreackerLogo />
         </div>
@@ -66,11 +66,11 @@ export default function Monitoring() {
 
       {/* -- Body ---------------------------------------------------- */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto p-6">
+        <div className="max-w-5xl mx-auto p-3 sm:p-6">
 
           {/* Page title + Refresh */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-xl font-semibold text-white">Monitoring</h1>
+          <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-2">
+            <h1 className="text-lg sm:text-xl font-semibold text-white">Monitoring</h1>
             <button
               onClick={handleRefresh}
               disabled={loading}
@@ -81,24 +81,26 @@ export default function Monitoring() {
           </div>
 
           {/* Tab bar */}
-          <div className="flex gap-0 border-b border-neutral-800 mb-6">
-            {TABS.map(tab => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.key
-                    ? 'border-blue-500 text-white'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-300'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0 mb-4 sm:mb-6">
+            <div className="flex gap-0 border-b border-neutral-800 min-w-max sm:min-w-0">
+              {TABS.map(tab => (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`px-3 sm:px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px whitespace-nowrap ${
+                    activeTab === tab.key
+                      ? 'border-blue-500 text-white'
+                      : 'border-transparent text-neutral-500 hover:text-neutral-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Tab content */}
-          <div className="bg-[#141414] border border-neutral-800 rounded-lg overflow-hidden">
+          <div className="bg-[#141414] border border-neutral-800 rounded-lg overflow-hidden w-full">
             {loading ? (
               <div className="flex items-center justify-center py-16">
                 <span className="text-neutral-500 text-sm">Loading...</span>

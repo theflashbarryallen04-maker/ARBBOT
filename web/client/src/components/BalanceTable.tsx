@@ -16,7 +16,7 @@ function fmtUsd(v: number): string {
 export default function BalanceTable() {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full text-sm min-w-[540px]">
         <thead className="sticky top-0 bg-[#141414]">
           <tr className="text-neutral-500 text-xs border-b border-neutral-800">
             <th className="text-left py-2 px-3 font-medium">Exchange</th>

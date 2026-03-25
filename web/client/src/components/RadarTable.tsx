@@ -38,7 +38,7 @@ export default function RadarTable({ pairs, onSelect }: Props) {
   return (
     <div className="bg-[#141414] border border-neutral-800 rounded-xl overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left">
+        <table className="w-full min-w-[700px] text-left">
           <thead>
             <tr className="border-b border-neutral-800">
               {COLUMNS.map(col => (

@@ -31,7 +31,7 @@ export default function Dashboard() {
   const [liveEntry, setLiveEntry] = useState<number | null>(null)
   const [liveExit, setLiveExit] = useState<number | null>(null)
 
-  const [showPanel, setShowPanel] = useState(true)
+  const [showPanel, setShowPanel] = useState(window.innerWidth >= 640)
   const [backfilling, setBackfilling] = useState(false)
   const lastHistoryUpdateRef = useRef(0)
 
@@ -123,7 +123,7 @@ export default function Dashboard() {
     <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
 
       {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-4">
 
         {/* Left: logo + status */}
         <div className="flex items-center gap-3 min-w-0">
@@ -155,21 +155,28 @@ export default function Dashboard() {
       <div className="flex flex-1 min-h-0">
 
         {/* Sidebar: Setup + Entry */}
-        <div
-          className="flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-hidden transition-all duration-200"
-          style={{ width: showPanel ? 288 : 0 }}
-        >
-          <div className="w-72 h-full overflow-y-auto p-3 space-y-3">
-            <SetupPanel onSetupChange={handleSetupChange} initialSetup={setup} />
-            <EntryPanel
-              setup={setup}
-              confirmedSpread={confirmedSpread}
-              onConfirmed={(spread) => setConfirmedSpread(spread)}
-              onReset={() => setConfirmedSpread(null)}
-
+        {showPanel && (
+          <>
+            {/* Mobile backdrop */}
+            <div
+              className="fixed inset-0 bg-black/50 z-10 sm:hidden"
+              onClick={() => setShowPanel(false)}
             />
-          </div>
-        </div>
+            <div
+              className="fixed inset-y-12 left-0 w-full z-20 sm:relative sm:inset-auto sm:w-72 sm:z-auto flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-y-auto"
+            >
+              <div className="p-3 space-y-3">
+                <SetupPanel onSetupChange={handleSetupChange} initialSetup={setup} />
+                <EntryPanel
+                  setup={setup}
+                  confirmedSpread={confirmedSpread}
+                  onConfirmed={(spread) => setConfirmedSpread(spread)}
+                  onReset={() => setConfirmedSpread(null)}
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Toggle strip */}
         <button
@@ -203,7 +210,7 @@ export default function Dashboard() {
               </div>
             </div>
           ) : (
-            <div className="p-4 space-y-3">
+            <div className="p-2 sm:p-4 space-y-3">
               {backfilling && (
                 <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-lg text-xs text-neutral-400">
                   <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />

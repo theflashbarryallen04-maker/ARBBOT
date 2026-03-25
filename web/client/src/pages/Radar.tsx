@@ -94,10 +94,10 @@ export default function Radar() {
   }
 
   return (
-    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
+    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden max-w-full">
 
       {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
 
         {/* Left: logo */}
         <div className="flex items-center gap-3 min-w-0">
@@ -133,7 +133,7 @@ export default function Radar() {
 
       {/* ── Body ───────────────────────────────────────────── */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="p-4 space-y-3">
+        <div className="p-3 sm:p-4 space-y-3 overflow-hidden">
           <RadarFilters filters={filters} onChange={setFilters} />
           <RadarTable pairs={pairs} onSelect={handleSelect} />
 

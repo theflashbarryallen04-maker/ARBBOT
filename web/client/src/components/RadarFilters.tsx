@@ -18,11 +18,12 @@ export default function RadarFilters({ filters, onChange }: Props) {
   }
 
   return (
-    <div className="bg-[#141414] border border-neutral-800 rounded-xl px-4 py-3 space-y-3">
+    <div className="bg-[#141414] border border-neutral-800 rounded-xl px-3 sm:px-4 py-3 space-y-3">
 
       {/* Exchanges row */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <span className="text-xs text-neutral-500 w-20 flex-shrink-0">Exchanges</span>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <span className="text-xs text-neutral-500 sm:w-20 flex-shrink-0">Exchanges</span>
+        <div className="flex flex-wrap gap-x-3 gap-y-2">
         {EXCHANGES.map(ex => (
           <label key={ex} className="flex items-center gap-1 cursor-pointer select-none">
             <input
@@ -36,10 +37,11 @@ export default function RadarFilters({ filters, onChange }: Props) {
             </span>
           </label>
         ))}
+        </div>
       </div>
 
       {/* Numeric filters + selects row */}
-      <div className="flex items-center gap-4 flex-wrap">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 flex-wrap">
 
         {/* Min Spread */}
         <div className="flex items-center gap-1.5">
@@ -50,7 +52,7 @@ export default function RadarFilters({ filters, onChange }: Props) {
             min={0}
             value={filters.minSpread}
             onChange={e => onChange({ ...filters, minSpread: parseFloat(e.target.value) || 0 })}
-            className="w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           />
         </div>
 
@@ -63,7 +65,7 @@ export default function RadarFilters({ filters, onChange }: Props) {
             min={0}
             value={filters.maxSpread}
             onChange={e => onChange({ ...filters, maxSpread: parseFloat(e.target.value) || 100 })}
-            className="w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           />
         </div>
 
@@ -73,7 +75,7 @@ export default function RadarFilters({ filters, onChange }: Props) {
           <select
             value={filters.interval}
             onChange={e => onChange({ ...filters, interval: e.target.value as RadarFiltersState['interval'] })}
-            className="bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           >
             <option value="all">All</option>
             <option value="4h">4h</option>
@@ -87,7 +89,7 @@ export default function RadarFilters({ filters, onChange }: Props) {
           <select
             value={filters.sortBy}
             onChange={e => onChange({ ...filters, sortBy: e.target.value as RadarFiltersState['sortBy'] })}
-            className="bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           >
             <option value="spread">Spread</option>
             <option value="fundingA">Funding A</option>

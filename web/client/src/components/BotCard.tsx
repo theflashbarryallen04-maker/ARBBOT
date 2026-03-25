@@ -40,9 +40,9 @@ export default function BotCard({ bot, expanded, onStart, onStop, onDelete, onEx
 
   return (
     <div className="bg-dark-800 border border-neutral-800 rounded-xl overflow-hidden">
-      {/* Main row */}
+      {/* Desktop row layout (hidden on mobile) */}
       <div
-        className="px-4 py-3 flex items-center gap-4 cursor-pointer hover:bg-dark-700/40 transition-colors"
+        className="hidden sm:flex px-4 py-3 items-center gap-4 cursor-pointer hover:bg-dark-700/40 transition-colors"
         onClick={() => onExpand(bot.id)}
       >
         {/* ID */}
@@ -96,6 +96,89 @@ export default function BotCard({ bot, expanded, onStart, onStop, onDelete, onEx
 
         {/* Actions */}
         <div className="flex items-center gap-1.5 ml-auto flex-shrink-0" onClick={e => e.stopPropagation()}>
+          {(bot.status === 'stopped' || bot.status === 'error') && (
+            <button
+              onClick={() => onStart(bot.id)}
+              className="px-2 py-1 rounded text-[11px] text-green-400 border border-green-500/30 hover:border-green-500 hover:bg-green-500/10 transition-colors"
+            >
+              Start
+            </button>
+          )}
+          {(bot.status === 'running' || bot.status === 'paused') && (
+            <button
+              onClick={() => onStop(bot.id)}
+              className="px-2 py-1 rounded text-[11px] text-yellow-400 border border-yellow-500/30 hover:border-yellow-500 hover:bg-yellow-500/10 transition-colors"
+            >
+              Stop
+            </button>
+          )}
+          <button
+            onClick={() => onDelete(bot.id)}
+            className="px-2 py-1 rounded text-[11px] text-red-400 border border-red-500/30 hover:border-red-500 hover:bg-red-500/10 transition-colors"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile card layout (hidden on desktop) */}
+      <div
+        className="sm:hidden px-4 py-3 cursor-pointer hover:bg-dark-700/40 transition-colors"
+        onClick={() => onExpand(bot.id)}
+      >
+        {/* Top: ID, Coin, Status */}
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-2">
+            <span className="text-neutral-500 text-xs font-mono">#{bot.id}</span>
+            <span className="text-white font-medium text-sm">{bot.coin}</span>
+            <span className="text-xs text-neutral-400 uppercase">{bot.mode}</span>
+          </div>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium capitalize ${STATUS_BADGE[bot.status]}`}>
+            {bot.status}
+          </span>
+        </div>
+
+        {/* Exchanges */}
+        <div className="flex items-center gap-1 text-xs mb-3">
+          <span className="capitalize text-neutral-300">{bot.exchangeA}</span>
+          <span className="text-neutral-600">({bot.actionA})</span>
+          <span className="text-neutral-600 mx-0.5">&rarr;</span>
+          <span className="capitalize text-neutral-300">{bot.exchangeB}</span>
+          <span className="text-neutral-600">({bot.actionB})</span>
+        </div>
+
+        {/* Info grid */}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs mb-3">
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Leverage</span>
+            <span className="text-neutral-300">{bot.leverage}x</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Spread</span>
+            <span className="text-neutral-300 font-mono">
+              {bot.currentSpread != null ? `${(bot.currentSpread * 100).toFixed(3)}%` : '—'}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Progress</span>
+            <span className="text-neutral-300 font-mono">{bot.filledSize}/{bot.totalSize}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Duration</span>
+            <span className="text-neutral-300">{bot.duration ?? '—'}</span>
+          </div>
+        </div>
+
+        {/* Progress bar */}
+        <div className="h-1.5 bg-neutral-800 rounded-full overflow-hidden mb-3">
+          <div
+            className="h-full bg-blue-500 rounded-full transition-all"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        {/* Actions */}
+        <div className="flex items-center gap-1.5 flex-wrap" onClick={e => e.stopPropagation()}>
           {(bot.status === 'stopped' || bot.status === 'error') && (
             <button
               onClick={() => onStart(bot.id)}

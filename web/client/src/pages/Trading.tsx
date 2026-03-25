@@ -113,7 +113,7 @@ export default function Trading() {
     <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
 
       {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <KreackerLogo />
         </div>
@@ -133,22 +133,22 @@ export default function Trading() {
 
       {/* ── Body ───────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-5xl mx-auto p-6">
+        <div className="max-w-5xl mx-auto p-3 sm:p-6">
 
           {/* Page title + action */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-xl font-semibold text-white">Trading</h1>
+          <div className="flex items-center justify-between mb-4 sm:mb-6 flex-wrap gap-2">
+            <h1 className="text-lg sm:text-xl font-semibold text-white">Trading</h1>
             <button
               onClick={() => setShowCreateModal(true)}
-              className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
+              className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors flex-shrink-0"
             >
               Create Bot
             </button>
           </div>
 
-          {/* Column headers */}
+          {/* Column headers (hidden on mobile where cards are shown) */}
           {bots.length > 0 && (
-            <div className="px-4 pb-2 flex items-center gap-4 text-[11px] text-neutral-600 uppercase tracking-wide">
+            <div className="hidden sm:flex px-4 pb-2 items-center gap-4 text-[11px] text-neutral-600 uppercase tracking-wide">
               <span className="w-6">ID</span>
               <span className="w-10">Coin</span>
               <span className="w-48">Exchanges</span>
