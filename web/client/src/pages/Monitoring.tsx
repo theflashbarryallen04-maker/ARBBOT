@@ -2,7 +2,6 @@ import { useState, useCallback, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
-import { useToast } from '../hooks/useToast'
 import KreackerLogo from '../components/KreackerLogo'
 import BalanceTable from '../components/BalanceTable'
 import PositionTable from '../components/PositionTable'
@@ -21,7 +20,6 @@ const TABS: { key: Tab; label: string }[] = [
 export default function Monitoring() {
   const navigate = useNavigate()
   const username = getUsername()
-  const { addToast } = useToast()
 
   const [activeTab, setActiveTab] = useState<Tab>('balances')
   const [loading, setLoading] = useState(false)

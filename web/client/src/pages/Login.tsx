@@ -44,7 +44,7 @@ export default function Login() {
             />
           </div>
           <div>
-            <label className="block text-xs text-neutral-400 mb-1">Site Password</label>
+            <label className="block text-xs text-neutral-400 mb-1">Password</label>
             <input
               type="password"
               value={password}
