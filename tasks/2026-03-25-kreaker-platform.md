@@ -503,14 +503,14 @@ CREATE POLICY bot_logs_self ON public.bot_logs FOR ALL
 - Bot logs записываются в `bot_logs` table
 
 **Acceptance criteria:**
-- [ ] Bot CRUD: create, start, stop, get status
-- [ ] Open mode: monitors spread → executes chunks when spread > threshold
-- [ ] Close mode: monitors spread → closes when spread < threshold
-- [ ] Dual mode: auto open/close
-- [ ] Chunk execution: aggressive limit orders on both exchanges
-- [ ] Leg-out protection: if one leg fails, flatten the other
-- [ ] Risk checks before every trade
-- [ ] Circuit breakers: >3 API failures → pause, spread anomaly → pause
+- [x] Bot CRUD: create, start, stop, get status
+- [x] Open mode: monitors spread → executes chunks when spread > threshold
+- [x] Close mode: monitors spread → closes when spread < threshold
+- [x] Dual mode: auto open/close
+- [x] Chunk execution: aggressive limit orders on both exchanges
+- [x] Leg-out protection: if one leg fails, flatten the other
+- [x] Risk checks before every trade
+- [x] Circuit breakers: >3 API failures → pause, spread anomaly → pause
 - [ ] Bot logs: every action logged with timestamp and details
 - [ ] Max 3 bots per user
 - [ ] Financial math uses decimal.js (NEVER float)
