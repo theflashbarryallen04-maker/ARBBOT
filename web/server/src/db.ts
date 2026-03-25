@@ -88,10 +88,10 @@ try {
 } catch {}
 
 export function cleanupOldData() {
-  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 3600
+  const fiveDaysAgo = Math.floor(Date.now() / 1000) - 5 * 24 * 3600
   const sevenDaysAgo = Math.floor(Date.now() / 1000) - 7 * 24 * 3600
   const now = Math.floor(Date.now() / 1000)
-  db.prepare('DELETE FROM spread_history WHERE timestamp < ?').run(twoDaysAgo)
+  db.prepare('DELETE FROM spread_history WHERE timestamp < ?').run(fiveDaysAgo)
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now)
   db.prepare('DELETE FROM server_logs WHERE timestamp < ?').run(sevenDaysAgo)
 }

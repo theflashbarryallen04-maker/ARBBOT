@@ -14,9 +14,13 @@ interface Props {
   intervalHoursB?: number
 }
 
+const OVERDUE_THRESHOLD_SECS = 60
+
 function formatCountdown(nextTime: number): string {
   const secs = nextTime - Math.floor(Date.now() / 1000)
-  if (secs <= 0) return 'soon'
+  if (secs <= 0) {
+    return Math.abs(secs) > OVERDUE_THRESHOLD_SECS ? 'updating...' : 'soon'
+  }
   const h = Math.floor(secs / 3600)
   const m = Math.floor((secs % 3600) / 60)
   const s = secs % 60
@@ -163,10 +167,14 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
     }
   }, [fundingB])
 
-  // Fallback: if nextTime not yet received from server, compute next 8h UTC boundary
-  const next8h = Math.ceil(Math.floor(Date.now() / 1000) / 28800) * 28800
-  const displayNextA = nextFundingA ?? (exchangeA ? next8h : null)
-  const displayNextB = nextFundingB ?? (exchangeB ? next8h : null)
+  // Fallback: if nextTime not yet received from server, compute next UTC boundary using intervalHours
+  const nowSecs = Math.floor(Date.now() / 1000)
+  const intervalSecsA = intervalHoursA * 3600
+  const intervalSecsB = intervalHoursB * 3600
+  const nextBoundaryA = Math.ceil(nowSecs / intervalSecsA) * intervalSecsA
+  const nextBoundaryB = Math.ceil(nowSecs / intervalSecsB) * intervalSecsB
+  const displayNextA = nextFundingA ?? (exchangeA ? nextBoundaryA : null)
+  const displayNextB = nextFundingB ?? (exchangeB ? nextBoundaryB : null)
 
   return (
     <div className="bg-dark-800 border border-neutral-800 rounded-xl overflow-hidden">

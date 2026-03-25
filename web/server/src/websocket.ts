@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken'
 import { db } from './db'
 import { getExchange, Action } from './exchanges/index'
 import { logger } from './logger'
-import { detectIntervalHours } from './funding-utils'
+import { detectIntervalHours, getIntervalHours } from './funding-utils'
 import { registerNotify } from './server-log'
 
 // Lazy import to avoid circular dependency (setup.ts imports from websocket.ts)
@@ -190,15 +190,15 @@ export function initBackgroundSubscriptions() {
   for (const setup of setups) registerBackgroundSetup(setup)
   logger.info(`[bg] Monitoring ${setups.length} setup(s) for background spread recording`)
 
-  // Backfill spread history for setups that have thin data (< 2h coverage)
-  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 3600
+  // Backfill spread history for setups that have thin data (< 120h coverage)
+  const fiveDaysAgo = Math.floor(Date.now() / 1000) - 5 * 24 * 3600
   for (const setup of setups) {
     const history = db.prepare(
       'SELECT timestamp FROM spread_history WHERE setup_id = ? AND timestamp > ? ORDER BY timestamp ASC LIMIT 1'
-    ).get(setup.id, twoDaysAgo) as { timestamp: number } | undefined
+    ).get(setup.id, fiveDaysAgo) as { timestamp: number } | undefined
     const oldest = history?.timestamp ?? Math.floor(Date.now() / 1000)
     const spanH = (Math.floor(Date.now() / 1000) - oldest) / 3600
-    if (spanH < 2) {
+    if (spanH < 120) {
       logger.info(`[bg] Backfill needed for setup ${setup.id} (${setup.coin}): spread spans ${spanH.toFixed(1)}h`)
       getLoadFundingHistory()(setup.exchange_a, setup.coin).catch(() => {})
       if (setup.exchange_b !== setup.exchange_a) getLoadFundingHistory()(setup.exchange_b, setup.coin).catch(() => {})
@@ -235,12 +235,12 @@ function subscribeFunding(exchange: string, coin: string) {
   const unsub = adapter.subscribeFunding(coin, (update) => {
     const sym = `${coin.toUpperCase()}USDT`
 
-    let intervalHours = 8
+    let intervalHours = getIntervalHours(exchange)
     try {
       const recent = db.prepare(
         'SELECT timestamp FROM funding_history WHERE exchange = ? AND symbol = ? ORDER BY timestamp DESC LIMIT 20'
       ).all(exchange, sym) as { timestamp: number }[]
-      intervalHours = detectIntervalHours(recent)
+      intervalHours = detectIntervalHours(recent, exchange)
     } catch (err: unknown) {
       logger.error(`[funding] interval calc error for ${exchange}:${coin}:`, err)
     }
@@ -293,7 +293,7 @@ function notifySpreadUpdate(exchange: string, coin: string, type: 'spot' | 'futu
   })
 }
 
-// ── Record spread history every second (active clients + background setups) ──
+// ── Record spread history every 2 seconds (active clients + background setups) ──
 setInterval(() => {
   try {
     const setupIdsToRecord = new Set<number>()
@@ -333,7 +333,7 @@ setInterval(() => {
   } catch (err) {
     logger.error('[spread-record] Interval error:', err)
   }
-}, 1000)
+}, 2000)
 
 // ── JWT verification ──────────────────────────────────────────────────────
 function verifyTokenWS(token: string): { userId: number; username: string } | null {

@@ -18,7 +18,7 @@ export async function backfillSpreadHistory(setup: any) {
     return
   }
 
-  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 3600
+  const fiveDaysAgo = Math.floor(Date.now() / 1000) - 5 * 24 * 3600
   const coin = setup.coin.toUpperCase()
   const typeA = setup.action_a === 'spot-buy' || setup.action_a === 'spot-sell' ? 'spot' : 'futures'
   const typeB = setup.action_b === 'spot-buy' || setup.action_b === 'spot-sell' ? 'spot' : 'futures'
@@ -26,8 +26,8 @@ export async function backfillSpreadHistory(setup: any) {
   try {
     logger.info(`[setup] Backfill starting for ${coin} ${setup.exchange_a}(${typeA}) / ${setup.exchange_b}(${typeB})`)
     const [klinesA, klinesB] = await Promise.all([
-      adapterA.getKlines!(coin, typeA, twoDaysAgo),
-      adapterB.getKlines!(coin, typeB, twoDaysAgo)
+      adapterA.getKlines!(coin, typeA, fiveDaysAgo),
+      adapterB.getKlines!(coin, typeB, fiveDaysAgo)
     ])
     if (!klinesA.length || !klinesB.length) {
       logger.warn(`[setup] Backfill: no klines — ${setup.exchange_a}:${klinesA.length}, ${setup.exchange_b}:${klinesB.length}`)
@@ -79,26 +79,26 @@ router.get('/', verifyToken, (req: Request, res: Response) => {
   const setup = db.prepare('SELECT * FROM setups WHERE user_id = ?').get(userId) as any
   if (!setup) return void res.json(null)
 
-  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 3600
+  const fiveDaysAgo = Math.floor(Date.now() / 1000) - 5 * 24 * 3600
   const history = db.prepare(
     'SELECT timestamp, entry_spread, exit_spread FROM spread_history WHERE setup_id = ? AND timestamp > ? ORDER BY timestamp ASC'
-  ).all(setup.id, twoDaysAgo) as any[]
+  ).all(setup.id, fiveDaysAgo) as any[]
 
-  const fundingA = setup.exchange_a ? getDbFundingHistory(setup.exchange_a, setup.coin, twoDaysAgo) : []
+  const fundingA = setup.exchange_a ? getDbFundingHistory(setup.exchange_a, setup.coin, fiveDaysAgo) : []
   const fundingB = (setup.exchange_b && setup.exchange_b !== setup.exchange_a)
-    ? getDbFundingHistory(setup.exchange_b, setup.coin, twoDaysAgo)
+    ? getDbFundingHistory(setup.exchange_b, setup.coin, fiveDaysAgo)
     : []
 
-  const intervalHoursA = detectIntervalHours(fundingA as { timestamp: number }[])
-  const intervalHoursB = detectIntervalHours(fundingB as { timestamp: number }[])
+  const intervalHoursA = detectIntervalHours(fundingA as { timestamp: number }[], setup.exchange_a)
+  const intervalHoursB = detectIntervalHours(fundingB as { timestamp: number }[], setup.exchange_b)
 
   res.json({ setup, spreadHistory: history, fundingA, fundingB, intervalHoursA, intervalHoursB })
 
-  // Auto-backfill: if spread history covers less than 2 hours, backfill from klines
+  // Auto-backfill: if spread history covers less than 120 hours (5 days), backfill from klines
   const now = Math.floor(Date.now() / 1000)
   const oldestPoint = history.length > 0 ? history[0].timestamp : now
   const historySpanHours = (now - oldestPoint) / 3600
-  if (historySpanHours < 2 && setup.coin && setup.exchange_a && setup.exchange_b && setup.action_a && setup.action_b) {
+  if (historySpanHours < 120 && setup.coin && setup.exchange_a && setup.exchange_b && setup.action_a && setup.action_b) {
     logger.info(`[setup] Auto-backfill triggered: spread history spans only ${historySpanHours.toFixed(1)}h for setup ${setup.id}`)
     backfillSpreadHistory(setup)
       .then(() => notifyUser(userId, { type: 'backfill_done', setupId: setup.id }))
@@ -117,9 +117,9 @@ function getDbFundingHistory(exchange: string, coin: string, since: number) {
 export async function loadFundingHistoryFromExchange(exchange: string, coin: string) {
   const adapter = getExchange(exchange)
   if (!adapter) return
-  const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 24 * 3600
+  const fiveDaysAgo = Math.floor(Date.now() / 1000) - 5 * 24 * 3600
   try {
-    const history = await adapter.getFundingHistory(coin, twoDaysAgo)
+    const history = await adapter.getFundingHistory(coin, fiveDaysAgo)
     const sym = `${coin.toUpperCase()}USDT`
     // Clear all old entries before inserting fresh REST data (removes stale WS-tick entries)
     db.prepare('DELETE FROM funding_history WHERE exchange = ? AND symbol = ?')
@@ -193,7 +193,7 @@ router.put('/', verifyToken, async (req: Request, res: Response) => {
   // Register for background spread recording
   registerBackgroundSetup(setup)
 
-  // Backfill 2 days of spread history from exchange klines, notify client when done
+  // Backfill 5 days of spread history from exchange klines, notify client when done
   backfillSpreadHistory(setup)
     .then(() => notifyUser(userId, { type: 'backfill_done', setupId: setup.id }))
     .catch(() => notifyUser(userId, { type: 'backfill_done', setupId: setup.id }))
