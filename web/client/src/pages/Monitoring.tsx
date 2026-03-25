@@ -1,0 +1,124 @@
+import { useState, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { clearAuth, getUsername } from '../lib/auth'
+import { api } from '../lib/api'
+import { useToast } from '../hooks/useToast'
+import KreackerLogo from '../components/KreackerLogo'
+import BalanceTable from '../components/BalanceTable'
+import PositionTable from '../components/PositionTable'
+import OrderHistory from '../components/OrderHistory'
+import PnLSummary from '../components/PnLSummary'
+
+type Tab = 'balances' | 'positions' | 'orders' | 'pnl'
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'balances', label: 'Balances' },
+  { key: 'positions', label: 'Positions' },
+  { key: 'orders', label: 'Orders' },
+  { key: 'pnl', label: 'P&L' },
+]
+
+export default function Monitoring() {
+  const navigate = useNavigate()
+  const username = getUsername()
+  const { addToast } = useToast()
+
+  const [activeTab, setActiveTab] = useState<Tab>('balances')
+  const [loading, setLoading] = useState(false)
+
+  const handleRefresh = useCallback(() => {
+    setLoading(true)
+    // TODO: wire to real API per-tab fetch
+    // Simulate network delay for mock data
+    setTimeout(() => {
+      setLoading(false)
+      addToast(`${activeTab} refreshed (mock)`, 'monitoring')
+    }, 400)
+  }, [activeTab, addToast])
+
+  function handleLogout() {
+    api.logout().catch(() => {})
+    clearAuth()
+    navigate('/login')
+  }
+
+  return (
+    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
+
+      {/* -- Header -------------------------------------------------- */}
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <KreackerLogo />
+        </div>
+
+        <div />
+
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
+          <button
+            onClick={handleLogout}
+            className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      {/* -- Body ---------------------------------------------------- */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-5xl mx-auto p-6">
+
+          {/* Page title + Refresh */}
+          <div className="flex items-center justify-between mb-6">
+            <h1 className="text-xl font-semibold text-white">Monitoring</h1>
+            <button
+              onClick={handleRefresh}
+              disabled={loading}
+              className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {loading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          </div>
+
+          {/* Tab bar */}
+          <div className="flex gap-0 border-b border-neutral-800 mb-6">
+            {TABS.map(tab => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
+                  activeTab === tab.key
+                    ? 'border-blue-500 text-white'
+                    : 'border-transparent text-neutral-500 hover:text-neutral-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab content */}
+          <div className="bg-[#141414] border border-neutral-800 rounded-lg overflow-hidden">
+            {loading ? (
+              <div className="flex items-center justify-center py-16">
+                <span className="text-neutral-500 text-sm">Loading...</span>
+              </div>
+            ) : (
+              <>
+                {activeTab === 'balances' && <BalanceTable />}
+                {activeTab === 'positions' && <PositionTable />}
+                {activeTab === 'orders' && <OrderHistory />}
+                {activeTab === 'pnl' && (
+                  <div className="p-6">
+                    <PnLSummary />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+        </div>
+      </div>
+    </div>
+  )
+}
