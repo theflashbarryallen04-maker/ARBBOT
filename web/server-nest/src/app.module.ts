@@ -7,6 +7,8 @@ import { CredentialsModule } from './credentials/credentials.module';
 import { ExchangesModule } from './exchanges/exchanges.module';
 import { TradingModule } from './trading/trading.module';
 import { WsModule } from './ws/ws.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
+import { RadarModule } from './radar/radar.module';
 import { HealthController } from './health/health.controller';
 
 const THROTTLE_TTL_MS = 60_000;
@@ -30,6 +32,8 @@ const THROTTLE_LIMIT = 100;
     ExchangesModule,
     TradingModule,
     WsModule,
+    MonitoringModule,
+    RadarModule,
   ],
   controllers: [HealthController],
 })
