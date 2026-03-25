@@ -13,3 +13,4 @@ venv/
 .mypy_cache/
 .pytest_cache/
 .DS_Store
+web/server-nest/node_modules/
