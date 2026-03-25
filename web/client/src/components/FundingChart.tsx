@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { createChart, IChartApi, ISeriesApi, ColorType, UTCTimestamp } from 'lightweight-charts'
+import { createChart, IChartApi, ISeriesApi, ColorType, UTCTimestamp, SeriesMarker } from 'lightweight-charts'
 
 interface FundingPoint { time: number; value: number }
 
@@ -142,6 +142,16 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
     aLenRef.current = unique.length
     if (unique.length > 0) {
       lastRateARef.current = unique[unique.length - 1].value
+      // Mark the last point as "predicted" (next funding rate)
+      const last = unique[unique.length - 1]
+      const markers: SeriesMarker<UTCTimestamp>[] = [{
+        time: last.time as UTCTimestamp,
+        position: 'aboveBar',
+        color: '#a855f7',
+        shape: 'circle',
+        text: 'next',
+      }]
+      seriesARef.current.setMarkers(markers)
     }
   }, [fundingA])
 
@@ -164,6 +174,18 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
     bLenRef.current = unique.length
     if (unique.length > 0) {
       lastRateBRef.current = unique[unique.length - 1].value
+      // Mark the last point as "predicted" (next funding rate)
+      if (seriesBRef.current) {
+        const last = unique[unique.length - 1]
+        const markers: SeriesMarker<UTCTimestamp>[] = [{
+          time: last.time as UTCTimestamp,
+          position: 'aboveBar',
+          color: '#f97316',
+          shape: 'circle',
+          text: 'next',
+        }]
+        seriesBRef.current.setMarkers(markers)
+      }
     }
   }, [fundingB])
 
