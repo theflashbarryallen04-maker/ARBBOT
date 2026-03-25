@@ -16,7 +16,7 @@ export default function Login() {
     setLoading(true)
     try {
       const data = await api.login(username, password)
-      setAuth(data.token, data.username)
+      setAuth(data.token, data.user.username, data.user.role)
       navigate('/')
     } catch (err: any) {
       setError(err.message)

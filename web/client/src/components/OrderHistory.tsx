@@ -1,7 +1,7 @@
 type OrderStatus = 'filled' | 'partial' | 'cancelled'
 
 interface Order {
-  time: Date
+  time: string | Date
   exchange: string
   coin: string
   side: 'buy' | 'sell'
@@ -12,14 +12,9 @@ interface Order {
   fees: number
 }
 
-const MOCK_ORDERS: Order[] = [
-  { time: new Date('2026-03-25T14:32:10'), exchange: 'binance', coin: 'BTC', side: 'buy', type: 'limit', price: 66500.00, size: 0.05, status: 'filled', fees: 1.66 },
-  { time: new Date('2026-03-25T14:32:08'), exchange: 'bybit', coin: 'BTC', side: 'sell', type: 'limit', price: 66650.00, size: 0.05, status: 'filled', fees: 1.67 },
-  { time: new Date('2026-03-25T14:15:45'), exchange: 'binance', coin: 'ETH', side: 'buy', type: 'market', price: 3450.00, size: 1.5, status: 'filled', fees: 2.59 },
-  { time: new Date('2026-03-25T14:15:44'), exchange: 'okx', coin: 'ETH', side: 'sell', type: 'limit', price: 3460.00, size: 1.5, status: 'partial', fees: 1.73 },
-  { time: new Date('2026-03-25T13:50:22'), exchange: 'bybit', coin: 'SOL', side: 'buy', type: 'limit', price: 185.50, size: 20, status: 'cancelled', fees: 0 },
-  { time: new Date('2026-03-25T13:22:01'), exchange: 'binance', coin: 'BTC', side: 'sell', type: 'market', price: 66420.00, size: 0.02, status: 'filled', fees: 0.66 },
-]
+interface Props {
+  data?: Order[]
+}
 
 const STATUS_COLORS: Record<OrderStatus, string> = {
   filled: 'text-green-400',
@@ -27,11 +22,12 @@ const STATUS_COLORS: Record<OrderStatus, string> = {
   cancelled: 'text-neutral-500',
 }
 
-function fmtTime(d: Date): string {
-  const month = d.toLocaleString('en-US', { month: 'short' })
-  const day = d.getDate()
-  const h = String(d.getHours()).padStart(2, '0')
-  const m = String(d.getMinutes()).padStart(2, '0')
+function fmtTime(d: string | Date): string {
+  const date = typeof d === 'string' ? new Date(d) : d
+  const month = date.toLocaleString('en-US', { month: 'short' })
+  const day = date.getDate()
+  const h = String(date.getHours()).padStart(2, '0')
+  const m = String(date.getMinutes()).padStart(2, '0')
   return `${month} ${day} ${h}:${m}`
 }
 
@@ -39,8 +35,16 @@ function fmtPrice(v: number): string {
   return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-export default function OrderHistory() {
-  const sorted = [...MOCK_ORDERS].sort((a, b) => b.time.getTime() - a.time.getTime())
+export default function OrderHistory({ data = [] }: Props) {
+  if (data.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-16">
+        <p className="text-neutral-500 text-sm">No order history</p>
+      </div>
+    )
+  }
+
+  const sorted = [...data].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
 
   return (
     <div className="overflow-x-auto">
@@ -70,7 +74,7 @@ export default function OrderHistory() {
               <td className="py-2 px-3 text-neutral-400">{o.type}</td>
               <td className="py-2 px-3 text-right text-neutral-300 tabular-nums">{fmtPrice(o.price)}</td>
               <td className="py-2 px-3 text-right text-neutral-300 tabular-nums">{o.size}</td>
-              <td className={`py-2 px-3 font-medium ${STATUS_COLORS[o.status]}`}>{o.status}</td>
+              <td className={`py-2 px-3 font-medium ${STATUS_COLORS[o.status] ?? 'text-neutral-400'}`}>{o.status}</td>
               <td className="py-2 px-3 text-right text-neutral-400 tabular-nums">${o.fees.toFixed(2)}</td>
             </tr>
           ))}

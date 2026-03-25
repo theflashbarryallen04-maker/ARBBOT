@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
@@ -26,77 +26,50 @@ interface Bot {
   duration?: string
 }
 
-const MOCK_BOTS: Bot[] = [
-  {
-    id: 1,
-    coin: 'BTC',
-    exchangeA: 'binance',
-    actionA: 'long',
-    exchangeB: 'bybit',
-    actionB: 'short',
-    mode: 'open',
-    status: 'running',
-    leverage: 5,
-    chunkSize: 100,
-    totalSize: 1000,
-    filledSize: 300,
-    entrySpread: 0.025,
-    currentSpread: 0.031,
-    created_at: new Date(Date.now() - 3600000).toISOString(),
-    duration: '1h 0m',
-  },
-  {
-    id: 2,
-    coin: 'ETH',
-    exchangeA: 'okx',
-    actionA: 'short',
-    exchangeB: 'gate',
-    actionB: 'long',
-    mode: 'close',
-    status: 'stopped',
-    leverage: 3,
-    chunkSize: 50,
-    totalSize: 500,
-    filledSize: 500,
-    entrySpread: 0.018,
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-  },
-]
-
 export default function Trading() {
   const navigate = useNavigate()
   const username = getUsername()
   const { addToast } = useToast()
 
-  const [bots, setBots] = useState<Bot[]>(MOCK_BOTS)
+  const [bots, setBots] = useState<Bot[]>([])
+  const [loading, setLoading] = useState(true)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [expandedBotId, setExpandedBotId] = useState<number | null>(null)
 
+  useEffect(() => {
+    api.listBots()
+      .then(setBots)
+      .catch(() => setBots([]))
+      .finally(() => setLoading(false))
+  }, [])
+
   function handleCreate(data: any) {
-    console.log('Create bot:', data)
-    // TODO: wire to real API — POST /api/bots
-    addToast('Create not wired yet — backend pending', 'trading')
-    setShowCreateModal(false)
+    api.createBot(data)
+      .then(bot => {
+        setBots(prev => [...prev, bot])
+        setShowCreateModal(false)
+      })
+      .catch((e: any) => addToast(e?.message || 'Failed to create bot', 'trading'))
   }
 
   function handleStart(id: number) {
-    console.log('Start bot:', id)
-    // TODO: wire to real API — POST /api/bots/:id/start
-    addToast('Start not wired yet — backend pending', 'trading')
+    api.startBot(id)
+      .then(updated => setBots(prev => prev.map(b => b.id === id ? { ...b, ...updated } : b)))
+      .catch((e: any) => addToast(e?.message || 'Failed to start bot', 'trading'))
   }
 
   function handleStop(id: number) {
     if (!confirm('Stop this bot? Active orders will be cancelled.')) return
-    console.log('Stop bot:', id)
-    // TODO: wire to real API — POST /api/bots/:id/stop
-    addToast('Stop not wired yet — backend pending', 'trading')
+    api.stopBot(id)
+      .then(updated => setBots(prev => prev.map(b => b.id === id ? { ...b, ...updated } : b)))
+      .catch((e: any) => addToast(e?.message || 'Failed to stop bot', 'trading'))
   }
 
   function handleDelete(id: number) {
     if (!confirm('Delete this bot? This cannot be undone.')) return
-    console.log('Delete bot:', id)
-    // TODO: wire to real API — DELETE /api/bots/:id
-    addToast('Delete not wired yet — backend pending', 'trading')
+    api.deleteBot(id)
+      .then(() => setBots(prev => prev.filter(b => b.id !== id)))
+      .catch((e: any) => addToast(e?.message || 'Failed to delete bot', 'trading'))
   }
 
   function handleExpand(id: number) {
@@ -163,7 +136,11 @@ export default function Trading() {
           )}
 
           {/* Bot list / empty state */}
-          {bots.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center py-24">
+              <span className="w-5 h-5 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin" />
+            </div>
+          ) : bots.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24">
               <p className="text-neutral-500 mb-4">No bots created yet</p>
               <button

@@ -15,12 +15,6 @@ interface Credential {
   verified: boolean
 }
 
-async function fetchCredentials(): Promise<Credential[]> {
-  // TODO: wire to real API when backend is ready
-  // return api.get('/api/credentials')
-  return []
-}
-
 export default function Credentials() {
   const navigate = useNavigate()
   const username = getUsername()
@@ -30,30 +24,36 @@ export default function Credentials() {
   const [showAddModal, setShowAddModal] = useState(false)
 
   useEffect(() => {
-    fetchCredentials()
+    api.listCredentials()
       .then(setCredentials)
       .catch((e: any) => addToast(e?.message || 'Failed to load credentials'))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleSave(data: any) {
-    // TODO: wire to real API when backend is ready
-    // api.post('/api/credentials', data).then(cred => {
-    //   setCredentials(prev => [...prev, cred])
-    //   setShowAddModal(false)
-    // }).catch(e => addToast(e.message))
-    addToast('Save not wired yet — backend pending', 'credentials')
-    setShowAddModal(false)
+    api.addCredential(data)
+      .then(cred => {
+        setCredentials(prev => [...prev, cred])
+        setShowAddModal(false)
+      })
+      .catch((e: any) => addToast(e?.message || 'Failed to save credential'))
   }
 
   function handleVerify(id: number) {
-    // TODO: wire to real API — prompt for password, POST /api/credentials/:id/verify
-    addToast('Verify not wired yet — backend pending', 'credentials')
+    const pwd = prompt('Enter your account password to verify:')
+    if (!pwd) return
+    api.verifyCredential(id, pwd)
+      .then(() => {
+        setCredentials(prev => prev.map(c => c.id === id ? { ...c, verified: true } : c))
+        addToast('Credential verified', 'credentials')
+      })
+      .catch((e: any) => addToast(e?.message || 'Verification failed', 'credentials'))
   }
 
   function handleDelete(id: number) {
     if (!confirm('Delete this credential? This cannot be undone.')) return
-    // TODO: wire to real API — DELETE /api/credentials/:id
-    addToast('Delete not wired yet — backend pending', 'credentials')
+    api.deleteCredential(id)
+      .then(() => setCredentials(prev => prev.filter(c => c.id !== id)))
+      .catch((e: any) => addToast(e?.message || 'Failed to delete credential', 'credentials'))
   }
 
   function handleLogout() {

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
@@ -25,16 +25,26 @@ export default function Monitoring() {
 
   const [activeTab, setActiveTab] = useState<Tab>('balances')
   const [loading, setLoading] = useState(false)
+  const [balances, setBalances] = useState<any[]>([])
+  const [positions, setPositions] = useState<any[]>([])
+  const [orders, setOrders] = useState<any[]>([])
+  const [pnl, setPnl] = useState<any>(null)
 
-  const handleRefresh = useCallback(() => {
+  const fetchTab = useCallback((tab: Tab) => {
     setLoading(true)
-    // TODO: wire to real API per-tab fetch
-    // Simulate network delay for mock data
-    setTimeout(() => {
-      setLoading(false)
-      addToast(`${activeTab} refreshed (mock)`, 'monitoring')
-    }, 400)
-  }, [activeTab, addToast])
+    const fetcher =
+      tab === 'balances' ? api.getBalances().then(setBalances) :
+      tab === 'positions' ? api.getPositions().then(setPositions) :
+      tab === 'orders' ? api.getOrders().then(setOrders) :
+      api.getPnl().then(setPnl)
+    fetcher
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
+
+  const handleRefresh = useCallback(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
 
   function handleLogout() {
     api.logout().catch(() => {})
@@ -107,12 +117,12 @@ export default function Monitoring() {
               </div>
             ) : (
               <>
-                {activeTab === 'balances' && <BalanceTable />}
-                {activeTab === 'positions' && <PositionTable />}
-                {activeTab === 'orders' && <OrderHistory />}
+                {activeTab === 'balances' && <BalanceTable data={balances} />}
+                {activeTab === 'positions' && <PositionTable data={positions} />}
+                {activeTab === 'orders' && <OrderHistory data={orders} />}
                 {activeTab === 'pnl' && (
                   <div className="p-6">
-                    <PnLSummary />
+                    <PnLSummary data={pnl} />
                   </div>
                 )}
               </>

@@ -6,6 +6,7 @@ import { setAuth } from '../lib/auth'
 export default function Register() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [sitePassword, setSitePassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -15,8 +16,8 @@ export default function Register() {
     setError('')
     setLoading(true)
     try {
-      const data = await api.register(username, password)
-      setAuth(data.token, data.username)
+      const data = await api.register(username, password, sitePassword)
+      setAuth(data.token, data.user.username, data.user.role)
       navigate('/')
     } catch (err: any) {
       setError(err.message)
@@ -45,11 +46,22 @@ export default function Register() {
             <p className="text-neutral-600 text-xs mt-1">3-32 chars, letters/numbers/underscore</p>
           </div>
           <div>
-            <label className="block text-xs text-neutral-400 mb-1">Site Password</label>
+            <label className="block text-xs text-neutral-400 mb-1">Your Password</label>
             <input
               type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
+              className="w-full bg-dark-700 border border-neutral-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
+              placeholder="Choose a strong password"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-neutral-400 mb-1">Site Password</label>
+            <input
+              type="password"
+              value={sitePassword}
+              onChange={e => setSitePassword(e.target.value)}
               className="w-full bg-dark-700 border border-neutral-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
               placeholder="Password given to you"
               required

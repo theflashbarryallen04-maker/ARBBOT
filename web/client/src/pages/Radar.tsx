@@ -35,17 +35,6 @@ const DEFAULT_FILTERS: RadarFiltersState = {
   sortBy: 'spread',
 }
 
-async function fetchRadarPairs(_filters: RadarFiltersState): Promise<RadarPair[]> {
-  // TODO: wire to real API
-  return [
-    { coin: 'BTC', exchangeA: 'binance', exchangeB: 'bybit', spread: 0.0234, fundingA: 0.0100, fundingB: -0.0134, intervalA: 8, intervalB: 8, nextFundingA: Math.floor(Date.now() / 1000) + 14400, nextFundingB: Math.floor(Date.now() / 1000) + 14400 },
-    { coin: 'ETH', exchangeA: 'okx', exchangeB: 'binance', spread: 0.0189, fundingA: 0.0150, fundingB: -0.0039, intervalA: 8, intervalB: 8, nextFundingA: Math.floor(Date.now() / 1000) + 10800, nextFundingB: Math.floor(Date.now() / 1000) + 10800 },
-    { coin: 'SOL', exchangeA: 'bybit', exchangeB: 'gate', spread: 0.0312, fundingA: 0.0200, fundingB: -0.0112, intervalA: 8, intervalB: 8, nextFundingA: Math.floor(Date.now() / 1000) + 7200, nextFundingB: Math.floor(Date.now() / 1000) + 7200 },
-    { coin: 'DOGE', exchangeA: 'binance', exchangeB: 'mexc', spread: 0.0156, fundingA: 0.0080, fundingB: -0.0076, intervalA: 8, intervalB: 8, nextFundingA: Math.floor(Date.now() / 1000) + 3600, nextFundingB: Math.floor(Date.now() / 1000) + 3600 },
-    { coin: 'ARB', exchangeA: 'gate', exchangeB: 'okx', spread: 0.0445, fundingA: 0.0300, fundingB: -0.0145, intervalA: 8, intervalB: 8, nextFundingA: Math.floor(Date.now() / 1000) + 18000, nextFundingB: Math.floor(Date.now() / 1000) + 18000 },
-  ]
-}
-
 export default function Radar() {
   const navigate = useNavigate()
   const username = getUsername()
@@ -60,11 +49,15 @@ export default function Radar() {
   const loadPairs = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await fetchRadarPairs(filtersRef.current)
+      const f = filtersRef.current
+      const params: Record<string, string> = {}
+      if (f.minSpread > 0) params.minSpread = String(f.minSpread)
+      if (f.exchanges.length > 0) params.exchanges = f.exchanges.join(',')
+      const data = await api.getRadarPairs(params as any)
       setPairs(data)
       setLastRefresh(Date.now())
     } catch {
-      // silently ignore for now
+      // silently ignore — radar API may not be available yet
     } finally {
       setLoading(false)
     }

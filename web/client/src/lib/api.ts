@@ -1,6 +1,6 @@
 import { getToken, clearAuth } from './auth'
 
-const BASE = '/api' // v2
+const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api'
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken()
@@ -18,18 +18,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     window.location.href = '/login'
     throw new Error('Session expired')
   }
-  if (!res.ok) throw new Error(data.error || 'Request failed')
+  if (!res.ok) throw new Error(data.message || data.error || 'Request failed')
   return data
 }
 
+interface AuthUser { id: string; username: string; role: string }
+interface AuthResult { token: string; user: AuthUser }
+
 export const api = {
-  register: (username: string, password: string) =>
-    request<{ token: string; username: string }>('/auth/register', {
-      method: 'POST', body: JSON.stringify({ username, password })
+  register: (username: string, password: string, sitePassword: string) =>
+    request<AuthResult>('/auth/register', {
+      method: 'POST', body: JSON.stringify({ username, password, sitePassword })
     }),
 
   login: (username: string, password: string) =>
-    request<{ token: string; username: string }>('/auth/login', {
+    request<AuthResult>('/auth/login', {
       method: 'POST', body: JSON.stringify({ username, password })
     }),
 
@@ -60,5 +63,32 @@ export const api = {
     request<any[]>('/admin/users', { headers: { 'x-admin-password': adminPassword } }),
 
   adminStats: (adminPassword: string) =>
-    request<{ total_users: number; online_now: number }>('/admin/stats', { headers: { 'x-admin-password': adminPassword } })
+    request<{ total_users: number; online_now: number }>('/admin/stats', { headers: { 'x-admin-password': adminPassword } }),
+
+  // Credentials
+  listCredentials: () => request<any[]>('/credentials'),
+  addCredential: (data: { exchange: string; label: string; apiKey: string; apiSecret: string; passphrase?: string; password?: string }) =>
+    request<any>('/credentials', { method: 'POST', body: JSON.stringify(data) }),
+  verifyCredential: (id: number, userPassword: string) =>
+    request<{ verified: boolean }>(`/credentials/${id}/verify`, { method: 'POST', body: JSON.stringify({ userPassword }) }),
+  deleteCredential: (id: number) =>
+    request<{ ok: boolean }>(`/credentials/${id}`, { method: 'DELETE' }),
+
+  // Trading bots
+  listBots: () => request<any[]>('/bots'),
+  createBot: (data: any) => request<any>('/bots', { method: 'POST', body: JSON.stringify(data) }),
+  startBot: (id: number) => request<any>(`/bots/${id}/start`, { method: 'POST' }),
+  stopBot: (id: number) => request<any>(`/bots/${id}/stop`, { method: 'POST' }),
+  deleteBot: (id: number) => request<{ ok: boolean }>(`/bots/${id}`, { method: 'DELETE' }),
+  getBotLogs: (id: number) => request<any[]>(`/bots/${id}/logs`),
+
+  // Monitoring
+  getBalances: () => request<any[]>('/monitoring/balances'),
+  getPositions: () => request<any[]>('/monitoring/positions'),
+  getOrders: () => request<any[]>('/monitoring/orders'),
+  getPnl: () => request<any>('/monitoring/pnl'),
+
+  // Radar
+  getRadarPairs: (params?: { minSpread?: number; minApr?: number; exchanges?: string }) =>
+    request<any[]>(`/radar${params ? `?${new URLSearchParams(params as any).toString()}` : ''}`),
 }

@@ -24,7 +24,9 @@ export function useWebSocket(onMessage: MessageHandler) {
 
   const connect = useCallback(() => {
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const ws = new WebSocket(`${proto}://${window.location.host}/ws`)
+    const wsUrl = (import.meta.env.VITE_WS_URL as string | undefined)
+      ?? `${proto}://${window.location.host}/ws`
+    const ws = new WebSocket(wsUrl)
     wsRef.current = ws
 
     ws.onopen = () => {

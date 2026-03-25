@@ -1,9 +1,13 @@
-const MOCK_PNL = {
-  realized: 125.50,
-  unrealized: 22.50,
-  funding: 48.30,
-  fees: -12.80,
-  net: 183.50,
+interface PnLData {
+  realized: number
+  unrealized: number
+  funding: number
+  fees: number
+  net: number
+}
+
+interface Props {
+  data?: PnLData | null
 }
 
 interface CardProps {
@@ -29,14 +33,22 @@ function PnLCard({ label, value, large }: CardProps) {
   )
 }
 
-export default function PnLSummary() {
+export default function PnLSummary({ data }: Props) {
+  if (!data) {
+    return (
+      <div className="flex items-center justify-center py-10">
+        <p className="text-neutral-500 text-sm">No P&L data available</p>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-wrap gap-4">
-      <PnLCard label="Realized P&L" value={MOCK_PNL.realized} />
-      <PnLCard label="Unrealized P&L" value={MOCK_PNL.unrealized} />
-      <PnLCard label="Funding P&L" value={MOCK_PNL.funding} />
-      <PnLCard label="Fees" value={MOCK_PNL.fees} />
-      <PnLCard label="Net P&L" value={MOCK_PNL.net} large />
+      <PnLCard label="Realized P&L" value={data.realized} />
+      <PnLCard label="Unrealized P&L" value={data.unrealized} />
+      <PnLCard label="Funding P&L" value={data.funding} />
+      <PnLCard label="Fees" value={data.fees} />
+      <PnLCard label="Net P&L" value={data.net} large />
     </div>
   )
 }

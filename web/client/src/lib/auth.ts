@@ -1,9 +1,11 @@
 const TOKEN_KEY = 'kreaker_token'
 const USERNAME_KEY = 'kreaker_username'
+const ROLE_KEY = 'kreaker_role'
 
-export function setAuth(token: string, username: string) {
+export function setAuth(token: string, username: string, role?: string) {
   localStorage.setItem(TOKEN_KEY, token)
   localStorage.setItem(USERNAME_KEY, username)
+  if (role) localStorage.setItem(ROLE_KEY, role)
 }
 
 export function getToken(): string | null {
@@ -14,9 +16,14 @@ export function getUsername(): string | null {
   return localStorage.getItem(USERNAME_KEY)
 }
 
+export function getRole(): string | null {
+  return localStorage.getItem(ROLE_KEY)
+}
+
 export function clearAuth() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USERNAME_KEY)
+  localStorage.removeItem(ROLE_KEY)
 }
 
 export function isAuthenticated(): boolean {
