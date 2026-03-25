@@ -45,7 +45,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired token');
     }
 
-    (request as Record<string, unknown>)['user'] = data.user;
+    (request as unknown as Record<string, unknown>)['user'] = data.user;
     return true;
   }
 

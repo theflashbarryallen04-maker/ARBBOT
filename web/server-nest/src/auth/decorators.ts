@@ -11,6 +11,6 @@ export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 export const CurrentUser = createParamDecorator(
   (_data: unknown, ctx: ExecutionContext): unknown => {
     const request = ctx.switchToHttp().getRequest<Request>();
-    return (request as Record<string, unknown>)['user'];
+    return (request as unknown as Record<string, unknown>)['user'];
   },
 );
