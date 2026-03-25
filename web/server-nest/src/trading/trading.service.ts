@@ -1,0 +1,194 @@
+import Decimal from 'decimal.js';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { SupabaseService } from '../config/supabase.service';
+import { CredentialsService } from '../credentials/credentials.service';
+import { ArbitrageEngine, EngineConfig } from './engine/arbitrage-engine';
+import { BotConfig, BotMode, BotRecord, BotStatus } from './models/bot.interface';
+import { MAX_BOTS_PER_USER } from './constants';
+
+const BOTS_TABLE = 'bots';
+const BOT_LOGS_TABLE = 'bot_logs';
+
+interface CcxtConstructor {
+  new (cfg: Record<string, unknown>): Record<string, unknown>;
+}
+
+@Injectable()
+export class TradingService {
+  private readonly logger = new Logger(TradingService.name);
+  private readonly runningEngines = new Map<string, ArbitrageEngine>();
+
+  constructor(
+    private readonly supabase: SupabaseService,
+    private readonly credentials: CredentialsService,
+  ) {}
+
+  /** Create a new bot record in Supabase. */
+  async create(userId: string, config: BotConfig): Promise<BotRecord> {
+    if (await this.countBots(userId) >= MAX_BOTS_PER_USER) {
+      throw new BadRequestException(`Maximum ${MAX_BOTS_PER_USER} bots per user`);
+    }
+    const { data, error } = await this.supabase.getClient()
+      .from(BOTS_TABLE)
+      .insert({ user_id: userId, config, status: BotStatus.STOPPED, filled_total: '0', error_message: null })
+      .select('*').single();
+    if (error) {
+      this.logger.error(`Failed to create bot: ${error.message}`);
+      throw new BadRequestException(`Failed to create bot: ${error.message}`);
+    }
+    return this.mapRow(data);
+  }
+
+  /** Start a stopped bot. Decrypts credentials, creates engine, runs it. */
+  async start(userId: string, botId: string, password: string): Promise<void> {
+    if (this.runningEngines.has(botId)) {
+      throw new BadRequestException('Bot is already running');
+    }
+
+    const bot = await this.getOne(userId, botId);
+    if (bot.status === BotStatus.RUNNING) {
+      throw new BadRequestException('Bot is already running');
+    }
+
+    const config = bot.config;
+    const ccxt = await import('ccxt');
+
+    const longKeys = await this.credentials.decrypt(userId, config.longCredentialId, password);
+    const shortKeys = await this.credentials.decrypt(userId, config.shortCredentialId, password);
+
+    const longEx = this.createCcxtInstance(ccxt, config.longExchange, longKeys);
+    const shortEx = this.createCcxtInstance(ccxt, config.shortExchange, shortKeys);
+
+    const symbol = `${config.coin}/USDT:USDT`;
+    const engineConfig: EngineConfig = {
+      botId,
+      symbol,
+      mode: config.mode as BotMode,
+      totalSize: new Decimal(config.totalSize),
+      chunkSize: new Decimal(config.chunkSize),
+      targetSpread: new Decimal(config.entrySpread),
+      leverage: config.leverage,
+    };
+
+    const engine = new ArbitrageEngine(
+      longEx as never,
+      shortEx as never,
+      engineConfig,
+      (id, level, message) => this.writeLog(id, level, message),
+    );
+
+    this.runningEngines.set(botId, engine);
+    await this.updateStatus(botId, BotStatus.RUNNING);
+
+    // Run engine in background — do not await
+    engine.start().catch(async (err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Engine ${botId} crashed: ${msg}`);
+      await this.updateStatus(botId, BotStatus.ERROR, msg);
+      this.runningEngines.delete(botId);
+    });
+  }
+
+  /** Stop a running bot. */
+  async stop(userId: string, botId: string): Promise<void> {
+    await this.getOne(userId, botId);
+
+    const engine = this.runningEngines.get(botId);
+    if (!engine) {
+      throw new BadRequestException('Bot is not running');
+    }
+
+    await engine.stop();
+    this.runningEngines.delete(botId);
+    await this.updateStatus(botId, BotStatus.STOPPED);
+  }
+
+  /** Get all bots for a user. */
+  async getAll(userId: string): Promise<BotRecord[]> {
+    const { data, error } = await this.supabase.getClient()
+      .from(BOTS_TABLE).select('*').eq('user_id', userId).order('created_at', { ascending: false });
+    if (error) throw new BadRequestException(`Failed to list bots: ${error.message}`);
+    return (data ?? []).map((row: Record<string, unknown>) => this.mapRow(row));
+  }
+
+  /** Get a single bot by ID with ownership check. */
+  async getOne(userId: string, botId: string): Promise<BotRecord> {
+    const { data, error } = await this.supabase.getClient()
+      .from(BOTS_TABLE).select('*').eq('id', botId).eq('user_id', userId).single();
+    if (error || !data) throw new NotFoundException('Bot not found');
+    const record = this.mapRow(data);
+    const engine = this.runningEngines.get(botId);
+    if (engine) {
+      record.status = engine.getStatus();
+      record.filledTotal = engine.getFilledTotal().toString();
+    }
+    return record;
+  }
+
+  /** Delete a stopped bot. */
+  async remove(userId: string, botId: string): Promise<void> {
+    if (this.runningEngines.has(botId)) throw new BadRequestException('Stop bot first.');
+    const { data, error } = await this.supabase.getClient()
+      .from(BOTS_TABLE).delete().eq('id', botId).eq('user_id', userId).select('id').single();
+    if (error || !data) throw new NotFoundException('Bot not found');
+  }
+
+  private async countBots(userId: string): Promise<number> {
+    const { count, error } = await this.supabase.getClient()
+      .from(BOTS_TABLE).select('id', { count: 'exact', head: true }).eq('user_id', userId);
+    return error ? 0 : (count ?? 0);
+  }
+
+  private async updateStatus(botId: string, status: BotStatus, errorMsg?: string): Promise<void> {
+    const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+    if (errorMsg !== undefined) update['error_message'] = errorMsg;
+    await this.supabase.getClient().from(BOTS_TABLE).update(update).eq('id', botId);
+  }
+
+  private async writeLog(botId: string, level: string, message: string): Promise<void> {
+    try {
+      await this.supabase.getClient().from(BOT_LOGS_TABLE).insert({ bot_id: botId, level, message });
+    } catch (err: unknown) {
+      this.logger.warn(`Failed to write bot log: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  private createCcxtInstance(
+    ccxt: Record<string, unknown>,
+    exchangeId: string,
+    keys: { api_key: string; api_secret: string; passphrase: string | null },
+  ): Record<string, unknown> {
+    const ExchangeClass = ccxt[exchangeId] as CcxtConstructor | undefined;
+    if (!ExchangeClass) {
+      throw new BadRequestException(`Unsupported exchange: ${exchangeId}`);
+    }
+
+    const cfg: Record<string, unknown> = {
+      apiKey: keys.api_key,
+      secret: keys.api_secret,
+      timeout: 10_000,
+      options: { defaultType: 'swap' },
+    };
+    if (keys.passphrase) cfg['password'] = keys.passphrase;
+
+    return new ExchangeClass(cfg);
+  }
+
+  private mapRow(row: Record<string, unknown>): BotRecord {
+    return {
+      id: String(row['id']),
+      userId: String(row['user_id']),
+      config: row['config'] as BotConfig,
+      status: row['status'] as BotStatus,
+      filledTotal: String(row['filled_total'] ?? '0'),
+      errorMessage: (row['error_message'] as string) ?? null,
+      createdAt: String(row['created_at']),
+      updatedAt: String(row['updated_at'] ?? row['created_at']),
+    };
+  }
+}

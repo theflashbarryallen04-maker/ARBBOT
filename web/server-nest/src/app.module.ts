@@ -5,6 +5,7 @@ import { AppConfigModule } from './config/config.module';
 import { AuthModule } from './auth/auth.module';
 import { CredentialsModule } from './credentials/credentials.module';
 import { ExchangesModule } from './exchanges/exchanges.module';
+import { TradingModule } from './trading/trading.module';
 import { WsModule } from './ws/ws.module';
 import { HealthController } from './health/health.controller';
 
@@ -27,6 +28,7 @@ const THROTTLE_LIMIT = 100;
     AuthModule,
     CredentialsModule,
     ExchangesModule,
+    TradingModule,
     WsModule,
   ],
   controllers: [HealthController],
