@@ -59,6 +59,31 @@
 - npm install grammy + @anthropic-ai/sdk
 - Сейчас билдеры работают над: N+1 performance, UX улучшения, trading safety
 
-Запулль мою ветку и посмотри. Вопросы — в Telegram.
+### ЧТО ТЕБЕ НУЖНО СДЕЛАТЬ (чеклист)
+
+**Срочно (перед любой работой):**
+- [ ] Сменить `SUPABASE_SERVICE_ROLE_KEY` в Supabase dashboard (старый в git history)
+- [ ] Сменить `SITE_PASSWORD`
+- [ ] Обновить `.env` на Railway и у себя локально
+
+**Применить миграции в Supabase:**
+- [ ] `003_watchlist.sql` — таблица watchlist + RLS
+- [ ] `004_add_error_message.sql` — колонка error_message в bots
+
+**Замерджить мою ветку:**
+- [ ] `git fetch origin && git merge origin/maxim/phase1-frontend-fixes` (или PR)
+- [ ] Проверить что `npm install` в `web/server-nest/` проходит (grammy + @anthropic-ai/sdk добавлены)
+
+**Ответить на 3 вопроса (торговый движок):**
+1. `getSpread()` — ценовой спред или funding rate spread? Если funding — нужно переделать
+2. Reconciliation позиций — добавлять `fetchPositions()` каждые 30 сек?
+3. Stop-loss / liquidation protection — какие пороги? (maxDailyLoss %, perPositionStopLoss %)
+
+**Проверить на Railway:**
+- [ ] Настроить переменную `FRONTEND_URL` (CORS теперь ограничен в production)
+- [ ] Настроить `trust proxy` (уже в коде, но Railway может потребовать доп. настройки)
+- [ ] Попробовать полный цикл: регистрация → credentials → create bot → start
+
+Ветка: `maxim/phase1-frontend-fixes` (9 коммитов, ~80 файлов, ~4000 строк)
 
 ---
