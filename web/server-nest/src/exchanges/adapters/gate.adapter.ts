@@ -85,18 +85,18 @@ export class GateAdapter implements ExchangeAdapter, OnModuleInit {
           if (!result) return;
           if (type === 'spot' && msg.channel === 'spot.book_ticker' && result.b && result.a) {
             const sym = result.s || result.currency_pair;
-            const update: PriceUpdate = { bid: parseFloat(result.b), ask: parseFloat(result.a) };
+            const update: PriceUpdate = { bid: Number(result.b), ask: Number(result.a) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(sym)?.forEach((cb) => cb(update));
           }
           if (type === 'futures' && msg.channel === 'futures.book_ticker' && result.b && result.a) {
-            const update: PriceUpdate = { bid: parseFloat(result.b), ask: parseFloat(result.a) };
+            const update: PriceUpdate = { bid: Number(result.b), ask: Number(result.a) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(result.s)?.forEach((cb) => cb(update));
           }
           if (type === 'futures' && msg.channel === 'futures.tickers' && result.contract && result.funding_rate) {
             const now = Math.floor(Date.now() / 1000);
             conn.fundingCallbacks.get(result.contract)?.forEach((cb) =>
               cb({
-                rate: parseFloat(result.funding_rate),
+                rate: Number(result.funding_rate), // TODO: migrate to string for Decimal precision
                 nextTime: result.funding_next_apply
                   ? parseInt(result.funding_next_apply)
                   : Math.ceil(now / DEFAULT_FUNDING_INTERVAL_SEC) * DEFAULT_FUNDING_INTERVAL_SEC,
@@ -192,7 +192,7 @@ export class GateAdapter implements ExchangeAdapter, OnModuleInit {
       return filtered
         .map((d, i, arr) => ({
           timestamp: d.t,
-          rate: parseFloat(d.r),
+          rate: Number(d.r), // TODO: migrate to string for Decimal precision
           nextTime: arr[i - 1]?.t || d.t + DEFAULT_FUNDING_INTERVAL_SEC,
         }))
         .reverse();
@@ -216,7 +216,7 @@ export class GateAdapter implements ExchangeAdapter, OnModuleInit {
         clearTimeout(timer);
         if (res) {
           const data = (await res.json()) as string[][];
-          if (Array.isArray(data)) for (const c of data) results.push({ time: parseInt(c[0]), close: parseFloat(c[2]) });
+          if (Array.isArray(data)) for (const c of data) results.push({ time: parseInt(c[0]), close: Number(c[2]) });
         }
       } else {
         let from = since;
@@ -230,7 +230,7 @@ export class GateAdapter implements ExchangeAdapter, OnModuleInit {
           if (!res) break;
           const data = (await res.json()) as Array<Record<string, string | number>>;
           if (!Array.isArray(data) || data.length === 0) break;
-          for (const c of data) results.push({ time: c.t as number, close: parseFloat(String(c.c)) });
+          for (const c of data) results.push({ time: c.t as number, close: Number(c.c) });
           if (data.length < 1000) break;
           from = (data[data.length - 1].t as number) + 60;
         }

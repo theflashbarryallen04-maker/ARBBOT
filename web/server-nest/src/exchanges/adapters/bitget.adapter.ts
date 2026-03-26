@@ -75,7 +75,7 @@ export class BitgetAdapter implements ExchangeAdapter, OnModuleInit {
           if (msg.action === 'snapshot' && msg.arg?.channel === 'ticker' && msg.data?.[0]) {
             const d = msg.data[0];
             const key = `${msg.arg.instType}:${msg.arg.instId}`;
-            const update: PriceUpdate = { bid: parseFloat(d.bestBid || d.bidPr), ask: parseFloat(d.bestAsk || d.askPr) };
+            const update: PriceUpdate = { bid: Number(d.bestBid || d.bidPr), ask: Number(d.bestAsk || d.askPr) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(key)?.forEach((cb) => cb(update));
           }
           if (msg.action === 'snapshot' && msg.arg?.channel === 'funding-rate' && msg.data?.[0]) {
@@ -84,7 +84,7 @@ export class BitgetAdapter implements ExchangeAdapter, OnModuleInit {
             const now = Math.floor(Date.now() / 1000);
             conn.fundingCallbacks.get(instId)?.forEach((cb) =>
               cb({
-                rate: parseFloat(d.fundingRate),
+                rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
                 nextTime: d.nextSettleTime
                   ? Math.floor(parseInt(d.nextSettleTime) / 1000)
                   : Math.ceil(now / DEFAULT_FUNDING_INTERVAL_SEC) * DEFAULT_FUNDING_INTERVAL_SEC,
@@ -181,7 +181,7 @@ export class BitgetAdapter implements ExchangeAdapter, OnModuleInit {
         .filter((d) => Math.floor(parseInt(d.settleTime) / 1000) >= since)
         .map((d, i, arr) => ({
           timestamp: Math.floor(parseInt(d.settleTime) / 1000),
-          rate: parseFloat(d.fundingRate),
+          rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
           nextTime: arr[i - 1]
             ? Math.floor(parseInt(arr[i - 1].settleTime) / 1000)
             : Math.floor(parseInt(d.settleTime) / 1000) + DEFAULT_FUNDING_INTERVAL_SEC,
@@ -221,7 +221,7 @@ export class BitgetAdapter implements ExchangeAdapter, OnModuleInit {
         const list = (resp as Record<string, unknown> & { data?: string[][] } | null)?.data;
         if (!Array.isArray(list)) continue;
         for (const row of list) {
-          results.push({ time: Math.floor(parseFloat(row[0]) / 1000), close: parseFloat(row[4]) });
+          results.push({ time: Math.floor(Number(row[0]) / 1000), close: Number(row[4]) });
         }
       }
       this.logger.log(`getKlines ${coin}: ${results.length} candles`);

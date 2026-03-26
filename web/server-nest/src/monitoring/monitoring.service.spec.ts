@@ -88,23 +88,43 @@ describe('MonitoringService', () => {
       expect(result).toEqual([]);
     });
 
-    it('should map order rows correctly', async () => {
+    it('should extract order data from details JSONB', async () => {
       mockSupabase.setResult([{
-        created_at: '2026-01-01T00:00:00Z',
-        exchange: 'binance',
-        symbol: 'BTC/USDT',
-        side: 'buy',
-        order_type: 'limit',
-        price: '50000',
-        amount: '0.1',
-        filled: '0.1',
-        status: 'closed',
-        fees: '5',
+        id: 1,
+        bot_id: 'bot1',
+        timestamp: '2026-01-01T00:00:00Z',
+        level: 'info',
+        message: 'order placed',
+        details: {
+          exchange: 'binance',
+          symbol: 'BTC/USDT',
+          side: 'buy',
+          order_type: 'limit',
+          price: '50000',
+          amount: '0.1',
+          filled: '0.1',
+          status: 'closed',
+          fees: '5',
+        },
       }]);
       const result = await service.getOrderHistory('user1', 'bot1');
       expect(result).toHaveLength(1);
       expect(result[0].symbol).toBe('BTC/USDT');
       expect(result[0].price).toBe('50000');
+      expect(result[0].type).toBe('limit');
+    });
+
+    it('should skip rows without order data in details', async () => {
+      mockSupabase.setResult([{
+        id: 2,
+        bot_id: 'bot1',
+        timestamp: '2026-01-01T00:00:00Z',
+        level: 'info',
+        message: 'bot started',
+        details: { event: 'start' },
+      }]);
+      const result = await service.getOrderHistory('user1', 'bot1');
+      expect(result).toHaveLength(0);
     });
   });
 

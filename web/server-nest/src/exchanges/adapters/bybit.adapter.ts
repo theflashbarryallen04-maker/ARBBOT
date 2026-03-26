@@ -75,12 +75,12 @@ export class BybitAdapter implements ExchangeAdapter, OnModuleInit {
             const sym = msg.topic.replace('tickers.', '');
             const d = msg.data;
             if (d.bid1Price && d.ask1Price) {
-              const update: PriceUpdate = { bid: parseFloat(d.bid1Price), ask: parseFloat(d.ask1Price) };
+              const update: PriceUpdate = { bid: Number(d.bid1Price), ask: Number(d.ask1Price) }; // TODO: migrate to string for Decimal precision
               conn.callbacks.get(sym)?.forEach((cb) => cb(update));
             }
             if (d.fundingRate) {
               conn.fundingCallbacks.get(sym)?.forEach((cb) =>
-                cb({ rate: parseFloat(d.fundingRate), nextTime: Math.floor(parseInt(d.nextFundingTime) / 1000) }),
+                cb({ rate: Number(d.fundingRate), nextTime: Math.floor(parseInt(d.nextFundingTime) / 1000) }), // TODO: migrate to string for Decimal precision
               );
             }
           }
@@ -177,7 +177,7 @@ export class BybitAdapter implements ExchangeAdapter, OnModuleInit {
       return list
         .map((d, i, arr) => ({
           timestamp: Math.floor(parseInt(d.fundingRateTimestamp) / 1000),
-          rate: parseFloat(d.fundingRate),
+          rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
           nextTime: arr[i - 1]
             ? Math.floor(parseInt(arr[i - 1].fundingRateTimestamp) / 1000)
             : Math.floor(parseInt(d.fundingRateTimestamp) / 1000) + 28800,
@@ -215,7 +215,7 @@ export class BybitAdapter implements ExchangeAdapter, OnModuleInit {
       for (const data of pages) {
         const list = ((data as Record<string, unknown>).result as Record<string, unknown> | undefined)?.list;
         if (!Array.isArray(list)) continue;
-        for (const c of list) results.push({ time: Math.floor(parseInt(c[0]) / 1000), close: parseFloat(c[4]) });
+        for (const c of list) results.push({ time: Math.floor(parseInt(c[0]) / 1000), close: Number(c[4]) });
       }
       this.logger.log(`getKlines ${coin} ${type}: ${results.length} candles`);
       return results.sort((a, b) => a.time - b.time);

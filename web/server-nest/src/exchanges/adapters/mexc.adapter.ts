@@ -76,7 +76,7 @@ export class MexcAdapter implements ExchangeAdapter, OnModuleInit {
           if (msg.channel === 'push.ticker' && msg.data) {
             const d = msg.data;
             const sym = d.symbol as string;
-            const update: PriceUpdate = { bid: parseFloat(d.bid1), ask: parseFloat(d.ask1) };
+            const update: PriceUpdate = { bid: Number(d.bid1), ask: Number(d.ask1) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(sym)?.forEach((cb) => cb(update));
           }
           if (msg.channel === 'push.funding.rate' && msg.data?.symbol) {
@@ -121,7 +121,7 @@ export class MexcAdapter implements ExchangeAdapter, OnModuleInit {
         const res = await fetch(`${REST_SPOT}/api/v3/ticker/bookTicker?symbol=${sym}`);
         const d = (await res.json()) as Record<string, string>;
         if (d.bidPrice && d.askPrice) {
-          const update: PriceUpdate = { bid: parseFloat(d.bidPrice), ask: parseFloat(d.askPrice) };
+          const update: PriceUpdate = { bid: Number(d.bidPrice), ask: Number(d.askPrice) }; // TODO: migrate to string for Decimal precision
           callbacks.forEach((cb) => cb(update));
         }
       } catch (e: unknown) {
@@ -239,7 +239,7 @@ export class MexcAdapter implements ExchangeAdapter, OnModuleInit {
         ));
         const r: KlinePoint[] = [];
         for (const d of pages) {
-          if (Array.isArray(d)) for (const c of d) r.push({ time: Math.floor(c[0] / 1000), close: parseFloat(c[4]) });
+          if (Array.isArray(d)) for (const c of d) r.push({ time: Math.floor(c[0] / 1000), close: Number(c[4]) });
         }
         return r.sort((a, b) => a.time - b.time);
       } catch (e: unknown) {

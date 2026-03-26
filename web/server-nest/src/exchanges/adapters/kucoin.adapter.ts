@@ -109,10 +109,10 @@ export class KucoinAdapter implements ExchangeAdapter, OnModuleInit {
           if (msg.type === 'message' && msg.topic && msg.data) {
             const d = msg.data;
             if (isSpot && d.bestBid && d.bestAsk) {
-              const update: PriceUpdate = { bid: parseFloat(d.bestBid), ask: parseFloat(d.bestAsk) };
+              const update: PriceUpdate = { bid: Number(d.bestBid), ask: Number(d.bestAsk) }; // TODO: migrate to string for Decimal precision
               conn.callbacks.get(msg.topic)?.forEach((cb) => cb(update));
             } else if (!isSpot && d.bestBidPrice && d.bestAskPrice) {
-              const update: PriceUpdate = { bid: parseFloat(d.bestBidPrice), ask: parseFloat(d.bestAskPrice) };
+              const update: PriceUpdate = { bid: Number(d.bestBidPrice), ask: Number(d.bestAskPrice) }; // TODO: migrate to string for Decimal precision
               conn.callbacks.get(msg.topic)?.forEach((cb) => cb(update));
             }
           }
@@ -267,7 +267,7 @@ export class KucoinAdapter implements ExchangeAdapter, OnModuleInit {
         ));
         const r: KlinePoint[] = [];
         for (const p of pages) {
-          if (Array.isArray(p?.data)) for (const row of (p!.data as string[][])) r.push({ time: parseInt(row[0]), close: parseFloat(row[2]) });
+          if (Array.isArray(p?.data)) for (const row of (p!.data as string[][])) r.push({ time: parseInt(row[0]), close: Number(row[2]) });
         }
         this.logger.log(`getKlines ${coin} spot: ${r.length} candles`);
         return r.sort((a, b) => a.time - b.time);
@@ -286,7 +286,7 @@ export class KucoinAdapter implements ExchangeAdapter, OnModuleInit {
       ));
       const r: KlinePoint[] = [];
       for (const p of pages) {
-        if (Array.isArray(p?.data)) for (const row of (p!.data as number[][])) r.push({ time: Math.floor(row[0] / 1000), close: parseFloat(String(row[4])) });
+        if (Array.isArray(p?.data)) for (const row of (p!.data as number[][])) r.push({ time: Math.floor(row[0] / 1000), close: Number(row[4]) });
       }
       this.logger.log(`getKlines ${coin} futures: ${r.length} candles`);
       return r.sort((a, b) => a.time - b.time);

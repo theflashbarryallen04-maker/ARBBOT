@@ -157,6 +157,8 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
+    if (msg['type'] === 'ping') { this.send(ws, { type: 'pong' }); return; }
+
     if (msg['type'] === 'auth') await this.handleAuth(ws, client, String(msg['token'] ?? ''));
     else if (msg['type'] === 'subscribe' && client.userId && msg['setupId']) {
       await this.handleSubscribe(ws, client, Number(msg['setupId']));

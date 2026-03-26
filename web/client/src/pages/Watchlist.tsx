@@ -18,6 +18,18 @@ export default function Watchlist() {
 
   useEffect(() => {
     api.getWatchlist()
+      .then((rows) =>
+        rows.map((r: Record<string, unknown>) => ({
+          id: r.id as number,
+          coin: r.coin as string,
+          exchangeA: (r.exchangeA ?? r.exchange_a ?? '') as string,
+          exchangeB: (r.exchangeB ?? r.exchange_b ?? '') as string,
+          spread: r.spread as number | undefined,
+          fundingA: (r.fundingA ?? r.funding_a) as number | undefined,
+          fundingB: (r.fundingB ?? r.funding_b) as number | undefined,
+          created_at: r.created_at as string,
+        }))
+      )
       .then(setItems)
       .catch(() => setItems([]))
       .finally(() => setLoading(false))

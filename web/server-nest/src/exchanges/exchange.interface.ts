@@ -5,12 +5,14 @@ export type MarketType = 'spot' | 'futures';
 export type Action = 'spot-buy' | 'spot-sell' | 'long' | 'short';
 
 /** Real-time price update from WebSocket. */
+// TODO: migrate bid/ask to string for Decimal precision in financial calculations
 export interface PriceUpdate {
   bid: number;
   ask: number;
 }
 
 /** Funding rate update from WebSocket or REST polling. */
+// TODO: migrate rate to string for Decimal precision in financial calculations
 export interface FundingUpdate {
   rate: number;
   nextTime: number;
