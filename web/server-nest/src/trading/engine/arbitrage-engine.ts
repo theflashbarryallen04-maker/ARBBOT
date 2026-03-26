@@ -154,7 +154,7 @@ export class ArbitrageEngine {
 
         // Pre-trade check MUST pass before execution (L-001, D-001)
         try {
-          const [ok, reason] = await this.riskManager.preTradeCheck();
+          const [ok, reason] = await this.riskManager.preTradeCheck(this.config.chunkSize, this.config.leverage);
           if (!ok) {
             await this.log('warn', `Pre-trade check failed: ${reason}`);
             await sleep(1000);
@@ -189,7 +189,7 @@ export class ArbitrageEngine {
 
     // Pre-trade check MUST pass (L-001, D-001)
     try {
-      const [ok, reason] = await this.riskManager.preTradeCheck();
+      const [ok, reason] = await this.riskManager.preTradeCheck(this.config.chunkSize, this.config.leverage);
       if (!ok) { await this.log('warn', `Pre-trade check failed: ${reason}`); return; }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);

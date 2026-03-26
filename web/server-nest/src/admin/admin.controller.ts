@@ -3,10 +3,12 @@ import {
   Get,
   Headers,
   Logger,
+  Req,
   UnauthorizedException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { Public } from '../auth/decorators';
 import { SupabaseService } from '../config/supabase.service';
@@ -36,8 +38,8 @@ export class AdminController {
   /** GET /api/admin/users — list all users with online status. */
   @Public()
   @Get('users')
-  async getUsers(@Headers('x-admin-password') adminPass: string) {
-    this.verifyAdmin(adminPass);
+  async getUsers(@Headers('x-admin-password') adminPass: string, @Req() req: Request) {
+    this.verifyAdmin(adminPass, req.ip ?? 'unknown');
 
     const supabase = this.supabaseService.getClient();
     const { data, error } = await supabase
@@ -56,8 +58,8 @@ export class AdminController {
   /** GET /api/admin/stats — total users, online count. */
   @Public()
   @Get('stats')
-  async getStats(@Headers('x-admin-password') adminPass: string) {
-    this.verifyAdmin(adminPass);
+  async getStats(@Headers('x-admin-password') adminPass: string, @Req() req: Request) {
+    this.verifyAdmin(adminPass, req.ip ?? 'unknown');
 
     const supabase = this.supabaseService.getClient();
     const { count, error } = await supabase
@@ -73,9 +75,8 @@ export class AdminController {
   }
 
   /** Validate admin password with brute-force protection. */
-  private verifyAdmin(adminPass: string | undefined): void {
+  private verifyAdmin(adminPass: string | undefined, ip: string): void {
     const now = Date.now();
-    const ip = 'request';
     const entry = this.failedAttempts.get(ip);
 
     if (entry && entry.blockedUntil > now) {

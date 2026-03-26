@@ -72,7 +72,7 @@ export default function RadarTable({ pairs, onSelect }: Props) {
               const fundingAColor = pair.fundingA >= 0 ? 'text-green-400' : 'text-red-400'
               const fundingBColor = pair.fundingB >= 0 ? 'text-green-400' : 'text-red-400'
               const avgInterval = (pair.intervalA + pair.intervalB) / 2
-              const apr = pair.spread * (24 / avgInterval) * 365 * 100
+              const apr = avgInterval > 0 ? pair.spread * (24 / avgInterval) * 365 * 100 : 0
 
               return (
                 <tr

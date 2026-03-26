@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Logger,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -22,22 +24,22 @@ export class MonitoringController {
 
   constructor(private readonly monitoringService: MonitoringService) {}
 
-  /** GET /api/monitoring/balances?password=X — balances on all connected exchanges. */
-  @Get('balances')
+  /** POST /api/monitoring/balances — balances on all connected exchanges. Password in body, not URL. */
+  @Post('balances')
   async getBalances(
     @CurrentUser() user: SupabaseUser,
-    @Query('password') password: string,
+    @Body('password') password: string,
   ) {
     this.requirePassword(password);
     this.logger.log(`Fetching balances for user=${user.id}`);
     return this.monitoringService.getBalances(user.id, password);
   }
 
-  /** GET /api/monitoring/positions?password=X — open positions on all exchanges. */
-  @Get('positions')
+  /** POST /api/monitoring/positions — open positions on all exchanges. Password in body, not URL. */
+  @Post('positions')
   async getPositions(
     @CurrentUser() user: SupabaseUser,
-    @Query('password') password: string,
+    @Body('password') password: string,
   ) {
     this.requirePassword(password);
     this.logger.log(`Fetching positions for user=${user.id}`);

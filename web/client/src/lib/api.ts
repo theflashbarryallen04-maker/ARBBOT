@@ -82,9 +82,9 @@ export const api = {
   deleteBot: (id: number) => request<{ ok: boolean }>(`/bots/${id}`, { method: 'DELETE' }),
   getBotLogs: (id: number) => request<any[]>(`/bots/${id}/logs`),
 
-  // Monitoring
-  getBalances: () => request<any[]>('/monitoring/balances'),
-  getPositions: () => request<any[]>('/monitoring/positions'),
+  // Monitoring (POST to avoid password in URL)
+  getBalances: (password?: string) => request<any[]>('/monitoring/balances', { method: 'POST', body: JSON.stringify({ password }) }),
+  getPositions: (password?: string) => request<any[]>('/monitoring/positions', { method: 'POST', body: JSON.stringify({ password }) }),
   getOrders: () => request<any[]>('/monitoring/orders'),
   getPnl: () => request<any>('/monitoring/pnl'),
 

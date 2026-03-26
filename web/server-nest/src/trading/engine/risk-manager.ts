@@ -25,12 +25,22 @@ export class RiskManager {
   ) {}
 
   /** Run all pre-trade checks. Returns [approved, reason]. */
-  async preTradeCheck(): Promise<[boolean, string | null]> {
+  async preTradeCheck(
+    chunkSize?: Decimal,
+    leverage?: number,
+  ): Promise<[boolean, string | null]> {
     const [healthOk, healthReason] = await this.checkExchangeHealth();
     if (!healthOk) return [false, healthReason];
 
-    const [marginOk, marginReason] = await this.checkAvailableMargin();
-    if (!marginOk) return [false, marginReason];
+    // If chunkSize provided, check that both exchanges have enough margin for this specific trade
+    if (chunkSize && leverage && leverage > 0) {
+      const requiredMargin = chunkSize.div(leverage);
+      const [sizeOk, sizeReason] = await this.checkAvailableMargin(requiredMargin);
+      if (!sizeOk) return [false, sizeReason];
+    } else {
+      const [marginOk, marginReason] = await this.checkAvailableMargin();
+      if (!marginOk) return [false, marginReason];
+    }
 
     return [true, null];
   }

@@ -12,11 +12,17 @@ async function bootstrap(): Promise<void> {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  app.useWebSocketAdapter(new WsAdapter(app));
-  app.enableCors();
-  app.setGlobalPrefix('api');
-
   const isProduction = process.env['NODE_ENV'] === 'production';
+
+  app.useWebSocketAdapter(new WsAdapter(app));
+  // Trust proxy headers (X-Forwarded-For) so req.ip returns real client IP behind nginx/Railway
+  if (isProduction) app.set('trust proxy', 1);
+  const frontendUrl = process.env['FRONTEND_URL'];
+  app.enableCors({
+    origin: frontendUrl ? frontendUrl.split(',') : (isProduction ? false : true),
+    credentials: true,
+  });
+  app.setGlobalPrefix('api');
   if (isProduction) {
     const clientBuildPath = join(__dirname, '..', '..', 'client', 'dist');
     app.useStaticAssets(clientBuildPath);

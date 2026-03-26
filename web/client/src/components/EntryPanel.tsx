@@ -2,13 +2,21 @@ import { useState, useEffect } from 'react'
 import { api } from '../lib/api'
 import { useToast } from '../hooks/useToast'
 
-function computeSpread(actionA: string, actionB: string, priceA: number, priceB: number): number {
+function computeSpread(actionA: string, actionB: string, priceA: string, priceB: string): number {
+  const a = Number(priceA)
+  const b = Number(priceB)
+  if (a <= 0 || b <= 0) return 0
   const aIsLong = actionA === 'spot-buy' || actionA === 'long'
-  const longPrice = aIsLong ? priceA : priceB
-  const shortPrice = aIsLong ? priceB : priceA
-  const avg = (shortPrice + longPrice) / 2
-  if (avg === 0) return 0
-  return ((shortPrice - longPrice) / avg) * 100
+  const longS = aIsLong ? priceA : priceB
+  const shortS = aIsLong ? priceB : priceA
+  // String-based arithmetic to avoid float precision loss on large prices
+  const long = BigInt(Math.round(Number(longS) * 1e12))
+  const short = BigInt(Math.round(Number(shortS) * 1e12))
+  const avg = (short + long) / 2n
+  if (avg === 0n) return 0
+  // Result in basis points * 100 for percentage
+  const spreadBp = (short - long) * 10000n * 100n / avg
+  return Number(spreadBp) / 10000
 }
 
 interface Props {
@@ -25,10 +33,10 @@ export default function EntryPanel({ setup, onConfirmed, onReset, confirmedSprea
   const [priceB, setPriceB] = useState('')
   const [loading, setLoading] = useState(false)
 
-  const pA = parseFloat(priceA)
-  const pB = parseFloat(priceB)
+  const pA = Number(priceA)
+  const pB = Number(priceB)
   const previewSpread = (pA > 0 && pB > 0 && setup?.action_a && setup?.action_b)
-    ? computeSpread(setup.action_a, setup.action_b, pA, pB)
+    ? computeSpread(setup.action_a, setup.action_b, priceA, priceB)
     : null
 
   useEffect(() => {
