@@ -1,5 +1,8 @@
 .idea
 .env
+.env.*
+.env.local
+.env.production
 __pycache__/
 *.pyc
 *.pyo
@@ -14,6 +17,10 @@ venv/
 .pytest_cache/
 node_modules/
 .DS_Store
-web/server-nest/node_modules/
+tmp/
+node_modules/
+*.key
+*.pem
+*.p12
+*.pfx
 .claude/worktrees/
-web/server-nest/node_modules/

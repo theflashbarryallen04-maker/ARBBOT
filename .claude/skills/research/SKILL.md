@@ -56,18 +56,28 @@ Write your report to research/{date}-{topic}.md.
 )
 ```
 
-### Step 3: PRESENT FINDINGS
+### Step 3: VERIFY WITH /critic
 
-When the researcher returns:
+When the researcher returns, **always** offer verification:
+
+> "Ресёрч готов. Запускаю `/critic` для проверки достоверности?"
+
+If user agrees (or doesn't object) — invoke `/critic` on the research report.
+If user explicitly declines — skip to Step 4.
+
+### Step 4: PRESENT FINDINGS
+
+When verification is complete (or skipped):
 
 1. Show the **Executive Summary** to the user
-2. Note the full report location
-3. Ask if they want to:
+2. If `/critic` was run — show verification summary (verified/unverified/issues count)
+3. Note the full report location
+4. Ask if they want to:
    - Dive deeper into any finding
    - Use findings to `/architect` a feature
    - Research a related topic
 
-### Step 4: FOLLOW-UP (if requested)
+### Step 5: FOLLOW-UP (if requested)
 
 If user wants deeper research on a sub-topic, launch a new researcher agent:
 
