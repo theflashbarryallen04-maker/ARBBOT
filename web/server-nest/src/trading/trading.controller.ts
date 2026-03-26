@@ -14,7 +14,7 @@ import {
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/decorators';
 import { TradingService } from './trading.service';
-import { CreateBotDto, StartBotDto } from './models/bot.interface';
+import { CreateBotDto, StartBotDto, BotLogEntry } from './models/bot.interface';
 
 interface SupabaseUser {
   id: string;
@@ -63,6 +63,15 @@ export class TradingController {
   @Get()
   async findAll(@CurrentUser() user: SupabaseUser) {
     return this.tradingService.getAll(user.id);
+  }
+
+  /** GET /api/bots/:id/logs — get bot logs. */
+  @Get(':id/logs')
+  async getLogs(
+    @CurrentUser() user: SupabaseUser,
+    @Param('id') id: string,
+  ): Promise<BotLogEntry[]> {
+    return this.tradingService.getBotLogs(user.id, id);
   }
 
   /** GET /api/bots/:id — get bot details. */

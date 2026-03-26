@@ -98,7 +98,11 @@
     "noBots": "No bots created yet",
     "stopConfirm": "Stop this bot? Active orders will be cancelled.",
     "deleteConfirm": "Delete this bot? This cannot be undone.",
-    "create": "Create"
+    "create": "Create",
+    "startBot": "Start Bot",
+    "startPasswordHint": "Enter your password to decrypt API keys and start the bot.",
+    "passwordPlaceholder": "Password",
+    "starting": "Starting..."
   },
   "monitoring": {
     "title": "Monitoring",
@@ -133,7 +137,13 @@
     "noPositions": "No open positions",
     "noOrders": "No order history",
     "noPnl": "No P&L data available",
-    "status": "Status"
+    "status": "Status",
+    "vaultPassword": "Vault password",
+    "unlock": "Unlock",
+    "unlocking": "Unlocking...",
+    "selectBot": "Select bot",
+    "noBot": "— no bot —",
+    "lockedHint": "Enter vault password to view balances and positions"
   },
   "radar": {
     "title": "Pair Radar",
@@ -167,6 +177,58 @@
   "botLogs": {
     "loading": "Loading logs…",
     "empty": "No logs available for this bot."
+  },
+  "setup": {
+    "title": "Setup",
+    "coin": "Coin",
+    "checking": "Checking\u2026",
+    "check": "Check",
+    "foundOnExchanges": "\u2713 Found on {{count}} exchanges",
+    "notFoundOnAny": "{{coin}} not found on any exchange.",
+    "legA": "Leg A",
+    "legB": "Leg B",
+    "selectExchange": "Select exchange",
+    "fillAllFields": "Fill all fields",
+    "invalidCombo": "Invalid combo",
+    "sameExchangeSameMarket": "Same exchange + same market type \u2192 spread is always 0",
+    "starting": "Starting\u2026",
+    "startMonitoring": "Start Monitoring"
+  },
+  "entry": {
+    "setupFirst": "Set up a pair above",
+    "title": "My Entry",
+    "legA": "Leg A",
+    "legB": "Leg B",
+    "enterValidPrice": "Enter a valid price",
+    "preview": "Preview",
+    "confirmedEntry": "Confirmed entry",
+    "shownAsDashedLine": "Shown as dashed line on chart",
+    "confirming": "Confirming\u2026",
+    "confirmEntry": "Confirm Entry",
+    "resetEntry": "Reset Entry"
+  },
+  "fundingChart": {
+    "title": "Funding Rate",
+    "every": "every {{hours}}h",
+    "next": "next",
+    "updating": "updating...",
+    "soon": "soon"
+  },
+  "admin": {
+    "title": "Admin Panel",
+    "password": "Admin password",
+    "login": "Enter",
+    "logout": "Logout",
+    "invalidPassword": "Invalid admin password",
+    "status": "Status",
+    "username": "Username",
+    "registered": "Registered",
+    "lastSeen": "Last Seen",
+    "totalUsers": "Total Users",
+    "onlineNow": "Online Now",
+    "online": "Online",
+    "offline": "Offline",
+    "noUsers": "No users yet"
   },
   "common": {
     "save": "Save",

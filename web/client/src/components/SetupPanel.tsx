@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 
 const ACTIONS = ['spot-buy', 'spot-sell', 'long', 'short'] as const
@@ -42,6 +43,7 @@ interface Props {
 }
 
 export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
+  const { t } = useTranslation()
   const [coin, setCoin] = useState(initialSetup?.coin || '')
   const [availability, setAvailability] = useState<Record<string, { spot: boolean; futures: boolean }>>({})
   const [exchangeA, setExchangeA] = useState(initialSetup?.exchange_a || '')
@@ -95,7 +97,7 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
       setAvailability(data)
       setChecked(true)
       const found = Object.values(data).filter((v: any) => v.spot || v.futures).length
-      if (found === 0) setCheckError(`${c} not found on any exchange.`)
+      if (found === 0) setCheckError(t('setup.notFoundOnAny', { coin: c }))
     } catch (err: any) {
       if (err.name !== 'AbortError') setCheckError(err.message || 'Check failed.')
     }
@@ -118,9 +120,9 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
   }
 
   async function handleStart() {
-    if (!coin || !exchangeA || !actionA || !exchangeB || !actionB) return setError('Fill all fields')
-    if (!isValidCombo(actionA as Action, actionB as Action)) return setError('Invalid combo')
-    if (exchangeA === exchangeB && isSameMarket(actionA as Action, actionB as Action)) return setError('Same exchange + same market type → spread is always 0')
+    if (!coin || !exchangeA || !actionA || !exchangeB || !actionB) return setError(t('setup.fillAllFields'))
+    if (!isValidCombo(actionA as Action, actionB as Action)) return setError(t('setup.invalidCombo'))
+    if (exchangeA === exchangeB && isSameMarket(actionA as Action, actionB as Action)) return setError(t('setup.sameExchangeSameMarket'))
     setError('')
     setLoading(true)
     try {
@@ -139,11 +141,11 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
 
   return (
     <div className="bg-dark-800 border border-neutral-800 rounded-xl p-4 space-y-4">
-      <h2 className="text-xs font-semibold text-neutral-500 uppercase tracking-widest">Setup</h2>
+      <h2 className="text-xs font-semibold text-neutral-500 uppercase tracking-widest">{t('setup.title')}</h2>
 
       {/* Coin */}
       <div className="space-y-2">
-        <label className="block text-xs text-neutral-500">Coin</label>
+        <label className="block text-xs text-neutral-500">{t('setup.coin')}</label>
         <input
           type="text"
           value={coin}
@@ -157,11 +159,11 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
           disabled={checking || coin.length < 2}
           className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium py-2 rounded-lg text-sm transition-colors"
         >
-          {checking ? 'Checking…' : 'Check'}
+          {checking ? t('setup.checking') : t('setup.check')}
         </button>
         {checkError && <p className="text-red-400 text-xs">{checkError}</p>}
         {checked && !checkError && availableExchanges.length > 0 && (
-          <p className="text-emerald-500 text-xs">✓ Found on {availableExchanges.length} exchanges</p>
+          <p className="text-emerald-500 text-xs">{t('setup.foundOnExchanges', { count: availableExchanges.length })}</p>
         )}
       </div>
 
@@ -173,9 +175,9 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
 
           {/* Leg A */}
           <div className="space-y-2">
-            <p className="text-xs text-neutral-600 uppercase tracking-wider font-medium">Leg A</p>
+            <p className="text-xs text-neutral-600 uppercase tracking-wider font-medium">{t('setup.legA')}</p>
             <select value={exchangeA} onChange={e => { setExchangeA(e.target.value); setActionA(''); if (locked) setLegAUnlocked(true) }} className={selectClass}>
-              <option value="">Select exchange</option>
+              <option value="">{t('setup.selectExchange')}</option>
               {availableExchanges.map(([name]) => <option key={name} value={name}>{name}</option>)}
             </select>
             {exchangeA && (
@@ -206,9 +208,9 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
 
           {/* Leg B */}
           <div className="space-y-2">
-            <p className="text-xs text-neutral-600 uppercase tracking-wider font-medium">Leg B</p>
+            <p className="text-xs text-neutral-600 uppercase tracking-wider font-medium">{t('setup.legB')}</p>
             <select value={exchangeB} onChange={e => { setExchangeB(e.target.value); setActionB(''); if (locked) setLegBUnlocked(true) }} className={selectClass}>
-              <option value="">Select exchange</option>
+              <option value="">{t('setup.selectExchange')}</option>
               {availableExchanges.map(([name]) => <option key={name} value={name}>{name}</option>)}
             </select>
             {exchangeB && actionA && (
@@ -243,7 +245,7 @@ export default function SetupPanel({ onSetupChange, initialSetup }: Props) {
         disabled={(locked && !setupDirty) || loading || !coin || !exchangeA || !actionA || !exchangeB || !actionB}
         className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold py-2.5 rounded-lg text-sm transition-colors"
       >
-        {loading ? 'Starting…' : 'Start Monitoring'}
+        {loading ? t('setup.starting') : t('setup.startMonitoring')}
       </button>
     </div>
   )

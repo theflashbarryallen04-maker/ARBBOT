@@ -31,18 +31,43 @@ export default function Monitoring() {
   const [orders, setOrders] = useState<any[]>([])
   const [pnl, setPnl] = useState<any>(null)
 
+  // Vault password for balances/positions
+  const [password, setPassword] = useState('')
+  const [unlocked, setUnlocked] = useState(false)
+  const [unlocking, setUnlocking] = useState(false)
+
+  // Bot selector for orders/pnl
+  const [bots, setBots] = useState<{ id: number; coin: string; status: string }[]>([])
+  const [selectedBotId, setSelectedBotId] = useState<number | undefined>(undefined)
+
+  // Load bots list on mount
+  useEffect(() => {
+    api.listBots()
+      .then((list: any[]) => {
+        setBots(list)
+        if (list.length > 0) setSelectedBotId(list[0].id)
+      })
+      .catch(() => {})
+  }, [])
+
   const fetchTab = useCallback((tab: Tab) => {
+    // balances/positions require password unlock
+    if ((tab === 'balances' || tab === 'positions') && !unlocked) return
+    // orders/pnl require a selected bot
+    if ((tab === 'orders' || tab === 'pnl') && selectedBotId == null) return
+
     setLoading(true)
     const fetcher =
-      tab === 'balances' ? api.getBalances().then(setBalances) :
-      tab === 'positions' ? api.getPositions().then(setPositions) :
-      tab === 'orders' ? api.getOrders().then(setOrders) :
-      api.getPnl().then(setPnl)
+      tab === 'balances' ? api.getBalances(password).then(setBalances) :
+      tab === 'positions' ? api.getPositions(password).then(setPositions) :
+      tab === 'orders' ? api.getOrders(selectedBotId).then(setOrders) :
+      api.getPnl(selectedBotId).then(setPnl)
     fetcher
       .catch(() => {})
       .finally(() => setLoading(false))
-  }, [])
+  }, [unlocked, password, selectedBotId])
 
+  // Fetch when tab changes (or when unlock/bot changes)
   useEffect(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
 
   // Auto-refresh every 30 seconds
@@ -52,6 +77,19 @@ export default function Monitoring() {
   }, [activeTab, fetchTab])
 
   const handleRefresh = useCallback(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
+
+  function handleUnlock() {
+    if (!password) return
+    setUnlocking(true)
+    // Try fetching balances to verify password works
+    api.getBalances(password)
+      .then((data) => {
+        setBalances(data)
+        setUnlocked(true)
+      })
+      .catch(() => {})
+      .finally(() => setUnlocking(false))
+  }
 
   function handleLogout() {
     api.logout().catch(() => {})
@@ -116,6 +154,51 @@ export default function Monitoring() {
             </div>
           </div>
 
+          {/* Vault password gate (for balances & positions) */}
+          {(activeTab === 'balances' || activeTab === 'positions') && !unlocked && (
+            <div className="bg-[#141414] border border-neutral-800 rounded-lg p-6 mb-4">
+              <p className="text-neutral-400 text-sm mb-3">{t('monitoring.lockedHint')}</p>
+              <div className="flex items-center gap-2 max-w-md">
+                <input
+                  type="password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') handleUnlock() }}
+                  placeholder={t('monitoring.vaultPassword')}
+                  className="flex-1 bg-neutral-900 border border-neutral-700 rounded px-3 py-1.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  onClick={handleUnlock}
+                  disabled={unlocking || !password}
+                  className="px-4 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {unlocking ? t('monitoring.unlocking') : t('monitoring.unlock')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Bot selector (for orders & pnl) */}
+          {(activeTab === 'orders' || activeTab === 'pnl') && (
+            <div className="mb-4">
+              <select
+                value={selectedBotId ?? ''}
+                onChange={e => {
+                  const val = e.target.value
+                  setSelectedBotId(val ? Number(val) : undefined)
+                }}
+                className="bg-neutral-900 border border-neutral-700 rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500"
+              >
+                <option value="">{t('monitoring.noBot')}</option>
+                {bots.map(b => (
+                  <option key={b.id} value={b.id}>
+                    #{b.id} {b.coin} ({b.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Tab content */}
           <div className="bg-[#141414] border border-neutral-800 rounded-lg overflow-hidden w-full">
             {loading ? (
@@ -124,8 +207,8 @@ export default function Monitoring() {
               </div>
             ) : (
               <>
-                {activeTab === 'balances' && <BalanceTable data={balances} />}
-                {activeTab === 'positions' && <PositionTable data={positions} />}
+                {activeTab === 'balances' && (unlocked ? <BalanceTable data={balances} /> : null)}
+                {activeTab === 'positions' && (unlocked ? <PositionTable data={positions} /> : null)}
                 {activeTab === 'orders' && <OrderHistory data={orders} />}
                 {activeTab === 'pnl' && (
                   <div className="p-6">

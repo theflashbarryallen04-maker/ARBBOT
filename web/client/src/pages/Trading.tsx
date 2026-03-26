@@ -39,6 +39,9 @@ export default function Trading() {
   const [loading, setLoading] = useState(true)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [expandedBotId, setExpandedBotId] = useState<number | null>(null)
+  const [startBotId, setStartBotId] = useState<number | null>(null)
+  const [startPassword, setStartPassword] = useState('')
+  const [starting, setStarting] = useState(false)
 
   const handleWsMessage = useCallback((msg: WsMessage) => {
     if (msg.type === 'bot_update') {
@@ -73,9 +76,21 @@ export default function Trading() {
   }
 
   function handleStart(id: number) {
-    api.startBot(id)
-      .then(updated => setBots(prev => prev.map(b => b.id === id ? { ...b, ...updated } : b)))
+    setStartBotId(id)
+    setStartPassword('')
+  }
+
+  function confirmStart() {
+    if (startBotId === null || !startPassword) return
+    setStarting(true)
+    api.startBot(startBotId, startPassword)
+      .then(updated => {
+        setBots(prev => prev.map(b => b.id === startBotId ? { ...b, ...updated } : b))
+        setStartBotId(null)
+        setStartPassword('')
+      })
       .catch((e: any) => addToast(e?.message || 'Failed to start bot', 'trading'))
+      .finally(() => setStarting(false))
   }
 
   function handleStop(id: number) {
@@ -200,6 +215,40 @@ export default function Trading() {
           onClose={() => setShowCreateModal(false)}
           onCreate={handleCreate}
         />
+      )}
+
+      {/* ── Start Password Modal ────────────────────────── */}
+      {startBotId !== null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="bg-dark-800 border border-neutral-700 rounded-xl p-6 w-full max-w-sm mx-4">
+            <h3 className="text-white text-base font-semibold mb-1">{t('trading.startBot')}</h3>
+            <p className="text-neutral-400 text-xs mb-4">{t('trading.startPasswordHint')}</p>
+            <input
+              type="password"
+              autoFocus
+              value={startPassword}
+              onChange={e => setStartPassword(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') confirmStart() }}
+              placeholder={t('trading.passwordPlaceholder')}
+              className="w-full px-3 py-2 rounded bg-dark-900 border border-neutral-700 text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-blue-500 mb-4"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => { setStartBotId(null); setStartPassword('') }}
+                className="px-3 py-1.5 rounded text-sm text-neutral-400 border border-neutral-700 hover:border-neutral-500 transition-colors"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                onClick={confirmStart}
+                disabled={!startPassword || starting}
+                className="px-3 py-1.5 rounded text-sm text-white bg-green-600 hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                {starting ? t('trading.starting') : t('trading.start')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

@@ -7,7 +7,7 @@ interface Position {
   size: number
   entryPrice: number
   markPrice: number
-  pnl: number
+  unrealizedPnl: number
 }
 
 interface Props {
@@ -59,8 +59,8 @@ export default function PositionTable({ data = [] }: Props) {
               <td className="py-2 px-3 text-right text-neutral-300 tabular-nums">{p.size}</td>
               <td className="py-2 px-3 text-right text-neutral-300 tabular-nums">{fmtPrice(p.entryPrice)}</td>
               <td className="py-2 px-3 text-right text-white tabular-nums">{fmtPrice(p.markPrice)}</td>
-              <td className={`py-2 px-3 text-right font-medium tabular-nums ${p.pnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                {fmtPnl(p.pnl)}
+              <td className={`py-2 px-3 text-right font-medium tabular-nums ${p.unrealizedPnl >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                {fmtPnl(p.unrealizedPnl)}
               </td>
             </tr>
           ))}

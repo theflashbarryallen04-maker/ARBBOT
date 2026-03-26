@@ -77,7 +77,8 @@ export const api = {
   // Trading bots
   listBots: () => request<any[]>('/bots'),
   createBot: (data: any) => request<any>('/bots', { method: 'POST', body: JSON.stringify(data) }),
-  startBot: (id: number) => request<any>(`/bots/${id}/start`, { method: 'POST' }),
+  startBot: (id: number, password: string) =>
+    request<any>(`/bots/${id}/start`, { method: 'POST', body: JSON.stringify({ password }) }),
   stopBot: (id: number) => request<any>(`/bots/${id}/stop`, { method: 'POST' }),
   deleteBot: (id: number) => request<{ ok: boolean }>(`/bots/${id}`, { method: 'DELETE' }),
   getBotLogs: (id: number) => request<any[]>(`/bots/${id}/logs`),
@@ -85,8 +86,8 @@ export const api = {
   // Monitoring (POST to avoid password in URL)
   getBalances: (password?: string) => request<any[]>('/monitoring/balances', { method: 'POST', body: JSON.stringify({ password }) }),
   getPositions: (password?: string) => request<any[]>('/monitoring/positions', { method: 'POST', body: JSON.stringify({ password }) }),
-  getOrders: () => request<any[]>('/monitoring/orders'),
-  getPnl: () => request<any>('/monitoring/pnl'),
+  getOrders: (botId?: number) => request<any[]>(`/monitoring/orders${botId != null ? `?bot_id=${botId}` : ''}`),
+  getPnl: (botId?: number) => request<any>(`/monitoring/pnl${botId != null ? `?bot_id=${botId}` : ''}`),
 
   // Radar
   getRadarPairs: (params?: { minSpread?: number; maxSpread?: number; minApr?: number; exchanges?: string; interval?: string; sortBy?: string }) =>

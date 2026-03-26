@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { createChart, IChartApi, ISeriesApi, ColorType, UTCTimestamp, SeriesMarker } from 'lightweight-charts'
 
 interface FundingPoint { time: number; value: number }
@@ -16,10 +17,10 @@ interface Props {
 
 const OVERDUE_THRESHOLD_SECS = 60
 
-function formatCountdown(nextTime: number): string {
+function formatCountdown(nextTime: number, tFn: (key: string) => string): string {
   const secs = nextTime - Math.floor(Date.now() / 1000)
   if (secs <= 0) {
-    return Math.abs(secs) > OVERDUE_THRESHOLD_SECS ? 'updating...' : 'soon'
+    return Math.abs(secs) > OVERDUE_THRESHOLD_SECS ? tFn('fundingChart.updating') : tFn('fundingChart.soon')
   }
   const h = Math.floor(secs / 3600)
   const m = Math.floor((secs % 3600) / 60)
@@ -30,6 +31,7 @@ function formatCountdown(nextTime: number): string {
 }
 
 export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB, nextFundingA, nextFundingB, intervalHoursA = 8, intervalHoursB = 8 }: Props) {
+  const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const seriesARef = useRef<ISeriesApi<'Line'> | null>(null)
@@ -58,7 +60,7 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
   // Tick every second: update countdown + extend funding lines to current time
   useEffect(() => {
     const id = setInterval(() => {
-      setTick(t => t + 1)
+      setTick(prev => prev + 1)
       const now = Math.floor(Date.now() / 1000) as UTCTimestamp
       try {
         if (lastRateARef.current !== null && seriesARef.current) {
@@ -149,11 +151,11 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
         position: 'aboveBar',
         color: '#a855f7',
         shape: 'circle',
-        text: 'next',
+        text: t('fundingChart.next'),
       }]
       seriesARef.current.setMarkers(markers)
     }
-  }, [fundingA])
+  }, [fundingA, t])
 
   useEffect(() => {
     if (!seriesBRef.current) return
@@ -182,12 +184,12 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
           position: 'aboveBar',
           color: '#f97316',
           shape: 'circle',
-          text: 'next',
+          text: t('fundingChart.next'),
         }]
         seriesBRef.current.setMarkers(markers)
       }
     }
-  }, [fundingB])
+  }, [fundingB, t])
 
   // Fallback: if nextTime not yet received from server, compute next UTC boundary using intervalHours
   const nowSecs = Math.floor(Date.now() / 1000)
@@ -201,7 +203,7 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
   return (
     <div className="bg-dark-800 border border-neutral-800 rounded-xl overflow-hidden">
       <div className="px-4 py-2 border-b border-neutral-800 flex items-center gap-3">
-        <span className="text-sm font-medium text-neutral-300">Funding Rate</span>
+        <span className="text-sm font-medium text-neutral-300">{t('fundingChart.title')}</span>
         {exchangeA && (
           <button onClick={toggleA} className={`flex items-center gap-1.5 text-xs transition-opacity ${aVisible ? 'text-purple-400' : 'text-neutral-600 opacity-50'}`}>
             <span className="w-3 h-0.5 bg-purple-500 inline-block" /> {exchangeA}
@@ -215,14 +217,14 @@ export default function FundingChart({ fundingA, fundingB, exchangeA, exchangeB,
         <div className="ml-auto flex items-center gap-3">
           {exchangeA && (
             <span className="text-xs text-neutral-500">
-              {exchangeA} <span className="text-neutral-700">every {intervalHoursA}h</span>
-              {displayNextA ? <> · next <span className="text-neutral-300 tabular-nums">{formatCountdown(displayNextA)}</span></> : null}
+              {exchangeA} <span className="text-neutral-700">{t('fundingChart.every', { hours: intervalHoursA })}</span>
+              {displayNextA ? <> · {t('fundingChart.next')} <span className="text-neutral-300 tabular-nums">{formatCountdown(displayNextA, t)}</span></> : null}
             </span>
           )}
           {!isSameExchange && exchangeB && (
             <span className="text-xs text-neutral-500">
-              {exchangeB} <span className="text-neutral-700">every {intervalHoursB}h</span>
-              {displayNextB ? <> · next <span className="text-neutral-300 tabular-nums">{formatCountdown(displayNextB)}</span></> : null}
+              {exchangeB} <span className="text-neutral-700">{t('fundingChart.every', { hours: intervalHoursB })}</span>
+              {displayNextB ? <> · {t('fundingChart.next')} <span className="text-neutral-300 tabular-nums">{formatCountdown(displayNextB, t)}</span></> : null}
             </span>
           )}
         </div>

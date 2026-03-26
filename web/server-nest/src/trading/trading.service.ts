@@ -8,7 +8,7 @@ import {
 import { SupabaseService } from '../config/supabase.service';
 import { CredentialsService } from '../credentials/credentials.service';
 import { ArbitrageEngine, EngineConfig } from './engine/arbitrage-engine';
-import { BotConfig, BotMode, BotRecord, BotStatus } from './models/bot.interface';
+import { BotConfig, BotLogEntry, BotMode, BotRecord, BotStatus } from './models/bot.interface';
 import { MAX_BOTS_PER_USER } from './constants';
 
 const BOTS_TABLE = 'bots';
@@ -128,6 +128,29 @@ export class TradingService {
       record.filledTotal = engine.getFilledTotal().toString();
     }
     return record;
+  }
+
+  /** Get logs for a bot (with ownership check). */
+  async getBotLogs(userId: string, botId: string): Promise<BotLogEntry[]> {
+    await this.getOne(userId, botId);
+
+    const { data, error } = await this.supabase.getClient()
+      .from(BOT_LOGS_TABLE)
+      .select('*')
+      .eq('bot_id', botId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      this.logger.error(`Failed to fetch bot logs: ${error.message}`);
+      throw new BadRequestException(`Failed to fetch bot logs: ${error.message}`);
+    }
+
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      timestamp: String(row['created_at']),
+      level: String(row['level'] ?? 'info'),
+      message: String(row['message'] ?? ''),
+    }));
   }
 
   /** Delete a stopped bot. */
