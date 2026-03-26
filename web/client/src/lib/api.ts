@@ -89,7 +89,7 @@ export const api = {
   getPnl: () => request<any>('/monitoring/pnl'),
 
   // Radar
-  getRadarPairs: (params?: { minSpread?: number; minApr?: number; exchanges?: string }) =>
+  getRadarPairs: (params?: { minSpread?: number; maxSpread?: number; minApr?: number; exchanges?: string; interval?: string; sortBy?: string }) =>
     request<any[]>(`/radar${params ? `?${new URLSearchParams(params as any).toString()}` : ''}`),
 
   // Watchlist

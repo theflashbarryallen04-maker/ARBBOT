@@ -1,5 +1,12 @@
-import { useState, FormEvent } from 'react'
+import { useState, useEffect, FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { api } from '../lib/api'
+
+interface Credential {
+  id: number
+  exchange: string
+  label: string
+}
 
 const EXCHANGES = [
   'binance', 'bybit', 'okx', 'gate', 'mexc', 'phemex', 'bingx', 'bitget', 'kucoin',
@@ -26,6 +33,31 @@ export default function CreateBotModal({ onClose, onCreate }: Props) {
   const [totalSize, setTotalSize] = useState(1000)
   const [entrySpread, setEntrySpread] = useState(0.025)
   const [password, setPassword] = useState('')
+  const [credentials, setCredentials] = useState<Credential[]>([])
+  const [credentialAId, setCredentialAId] = useState<number | ''>('')
+  const [credentialBId, setCredentialBId] = useState<number | ''>('')
+
+  useEffect(() => {
+    api.listCredentials()
+      .then((list: Credential[]) => setCredentials(list))
+      .catch(() => setCredentials([]))
+  }, [])
+
+  const credsForA = credentials.filter(c => c.exchange === exchangeA)
+  const credsForB = credentials.filter(c => c.exchange === exchangeB)
+
+  // Reset credential selection when exchange changes and current pick no longer matches
+  useEffect(() => {
+    if (credentialAId !== '' && !credsForA.some(c => c.id === credentialAId)) {
+      setCredentialAId('')
+    }
+  }, [exchangeA]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (credentialBId !== '' && !credsForB.some(c => c.id === credentialBId)) {
+      setCredentialBId('')
+    }
+  }, [exchangeB]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -33,6 +65,8 @@ export default function CreateBotModal({ onClose, onCreate }: Props) {
       coin: coin.toUpperCase(),
       exchangeA, actionA, exchangeB, actionB,
       mode, leverage, chunkSize, totalSize, entrySpread, password,
+      credentialAId: credentialAId || undefined,
+      credentialBId: credentialBId || undefined,
     })
   }
 
@@ -77,6 +111,23 @@ export default function CreateBotModal({ onClose, onCreate }: Props) {
               <label className={labelCls}>{t('trading.actionB')}</label>
               <select value={actionB} onChange={e => setActionB(e.target.value)} className={selectCls}>
                 {ACTIONS.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>{t('trading.credentialA')}</label>
+              <select value={credentialAId} onChange={e => setCredentialAId(e.target.value ? Number(e.target.value) : '')} className={selectCls}>
+                <option value="">{t('trading.selectCredential')}</option>
+                {credsForA.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>{t('trading.credentialB')}</label>
+              <select value={credentialBId} onChange={e => setCredentialBId(e.target.value ? Number(e.target.value) : '')} className={selectCls}>
+                <option value="">{t('trading.selectCredential')}</option>
+                {credsForB.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </div>
           </div>

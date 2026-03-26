@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 import { useToast } from '../hooks/useToast'
+import { useWebSocket, WsMessage } from '../hooks/useWebSocket'
 import CreateBotModal from '../components/CreateBotModal'
 import BotCard from '../components/BotCard'
 import KreackerLogo from '../components/KreackerLogo'
@@ -38,6 +39,22 @@ export default function Trading() {
   const [loading, setLoading] = useState(true)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [expandedBotId, setExpandedBotId] = useState<number | null>(null)
+
+  const handleWsMessage = useCallback((msg: WsMessage) => {
+    if (msg.type === 'bot_update') {
+      setBots(prev => prev.map(bot => {
+        if (bot.id !== msg.botId) return bot
+        return {
+          ...bot,
+          ...(msg.status !== undefined ? { status: msg.status as Bot['status'] } : {}),
+          ...(msg.filledSize !== undefined ? { filledSize: msg.filledSize } : {}),
+          ...(msg.currentSpread !== undefined ? { currentSpread: msg.currentSpread } : {}),
+        }
+      }))
+    }
+  }, [])
+
+  const { connected, reconnectCount } = useWebSocket(handleWsMessage)
 
   useEffect(() => {
     api.listBots()
@@ -92,6 +109,12 @@ export default function Trading() {
       <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <KreackerLogo />
+          <div className="flex items-center gap-1.5">
+            <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${connected ? 'bg-green-500' : 'bg-amber-400 animate-pulse'}`} />
+            <span className={`text-xs hidden sm:inline ${connected ? 'text-green-600' : 'text-amber-500'}`}>
+              {connected ? t('dashboard.live') : t('dashboard.reconnecting', { count: reconnectCount })}
+            </span>
+          </div>
         </div>
 
         <Navigation />

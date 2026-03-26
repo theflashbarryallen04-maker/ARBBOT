@@ -10,6 +10,7 @@ export type WsMessage =
   | { type: 'funding_update'; exchange: string; symbol: string; rate: number; nextTime: number; intervalHours?: number }
   | { type: 'backfill_done'; setupId: number }
   | { type: 'error_event'; source: string; message: string; timestamp: number }
+  | { type: 'bot_update'; botId: number; status?: string; filledSize?: number; currentSpread?: number }
 
 type MessageHandler = (msg: WsMessage) => void
 

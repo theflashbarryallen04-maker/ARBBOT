@@ -19,7 +19,7 @@ interface CardProps {
 }
 
 function fmtValue(v: number): string {
-  const sign = v >= 0 ? '+' : ''
+  const sign = v >= 0 ? '+' : '-'
   return sign + '$' + Math.abs(v).toFixed(2)
 }
 

@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import LanguageSwitcher from './LanguageSwitcher'
 
 const NAV_ITEMS: { path: string; labelKey: string }[] = [
   { path: '/', labelKey: 'nav.dashboard' },
@@ -16,25 +17,28 @@ export default function Navigation() {
   const { t } = useTranslation()
 
   return (
-    <nav className="hidden sm:flex items-center gap-1 bg-[#141414] border border-neutral-800 rounded-lg p-1">
-      {NAV_ITEMS.map(item => {
-        const isActive = item.path === '/'
-          ? location.pathname === '/'
-          : location.pathname.startsWith(item.path)
-        return (
-          <button
-            key={item.path}
-            onClick={() => navigate(item.path)}
-            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-              isActive
-                ? 'bg-neutral-800 text-white'
-                : 'text-neutral-500 hover:text-neutral-300'
-            }`}
-          >
-            {t(item.labelKey)}
-          </button>
-        )
-      })}
-    </nav>
+    <div className="hidden sm:flex items-center gap-2">
+      <nav className="flex items-center gap-1 bg-[#141414] border border-neutral-800 rounded-lg p-1">
+        {NAV_ITEMS.map(item => {
+          const isActive = item.path === '/'
+            ? location.pathname === '/'
+            : location.pathname.startsWith(item.path)
+          return (
+            <button
+              key={item.path}
+              onClick={() => navigate(item.path)}
+              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                isActive
+                  ? 'bg-neutral-800 text-white'
+                  : 'text-neutral-500 hover:text-neutral-300'
+              }`}
+            >
+              {t(item.labelKey)}
+            </button>
+          )
+        })}
+      </nav>
+      <LanguageSwitcher />
+    </div>
   )
 }

@@ -65,7 +65,7 @@ export default function AddCredentialModal({ onClose, onSave }: Props) {
 
           <div>
             <label className="block text-xs text-neutral-400 mb-1">{t('credentials.apiSecret')}</label>
-            <input type="text" value={apiSecret} onChange={e => setApiSecret(e.target.value)}
+            <input type="password" value={apiSecret} onChange={e => setApiSecret(e.target.value)}
               className="w-full bg-dark-700 border border-neutral-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
               required />
           </div>
@@ -73,7 +73,7 @@ export default function AddCredentialModal({ onClose, onSave }: Props) {
           {needsPassphrase && (
             <div>
               <label className="block text-xs text-neutral-400 mb-1">{t('credentials.passphrase')}</label>
-              <input type="text" value={passphrase} onChange={e => setPassphrase(e.target.value)}
+              <input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)}
                 className="w-full bg-dark-700 border border-neutral-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500"
                 required />
             </div>

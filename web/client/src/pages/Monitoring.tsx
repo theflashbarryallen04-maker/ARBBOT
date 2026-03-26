@@ -45,6 +45,12 @@ export default function Monitoring() {
 
   useEffect(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
 
+  // Auto-refresh every 30 seconds
+  useEffect(() => {
+    const id = setInterval(() => { fetchTab(activeTab) }, 30_000)
+    return () => clearInterval(id)
+  }, [activeTab, fetchTab])
+
   const handleRefresh = useCallback(() => { fetchTab(activeTab) }, [activeTab, fetchTab])
 
   function handleLogout() {
