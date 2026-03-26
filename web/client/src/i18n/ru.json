@@ -156,7 +156,22 @@
     "selectBot": "Выберите бота",
     "noBot": "— нет бота —",
     "lockedHint": "Введите пароль хранилища для просмотра балансов и позиций",
-    "wrongPassword": "Неверный пароль хранилища"
+    "wrongPassword": "Неверный пароль хранилища",
+    "symbol": "Символ",
+    "amount": "Количество",
+    "filled": "Исполнено",
+    "leverage": "Плечо",
+    "totalPortfolio": "Итого портфель",
+    "encryptionPassword": "Пароль шифрования",
+    "locked": "Заблокировано",
+    "unlocked": "Разблокировано",
+    "botId": "ID бота",
+    "pair": "Пара",
+    "exchanges": "Биржи",
+    "perBotBreakdown": "Разбивка по ботам",
+    "netProfitLoss": "Чистая прибыль / убыток",
+    "fundingEarned": "Заработок с фандинга",
+    "totalFees": "Итого комиссии"
   },
   "radar": {
     "title": "Радар пар",

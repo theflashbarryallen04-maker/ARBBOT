@@ -156,7 +156,22 @@
     "selectBot": "Select bot",
     "noBot": "— no bot —",
     "lockedHint": "Enter vault password to view balances and positions",
-    "wrongPassword": "Wrong vault password"
+    "wrongPassword": "Wrong vault password",
+    "symbol": "Symbol",
+    "amount": "Amount",
+    "filled": "Filled",
+    "leverage": "Leverage",
+    "totalPortfolio": "Total Portfolio",
+    "encryptionPassword": "Encryption Password",
+    "locked": "Locked",
+    "unlocked": "Unlocked",
+    "botId": "Bot ID",
+    "pair": "Pair",
+    "exchanges": "Exchanges",
+    "perBotBreakdown": "Per-Bot Breakdown",
+    "netProfitLoss": "Net Profit / Loss",
+    "fundingEarned": "Funding Earned",
+    "totalFees": "Total Fees"
   },
   "radar": {
     "title": "Pair Radar",
