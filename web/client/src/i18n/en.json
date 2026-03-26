@@ -209,6 +209,13 @@
     "confirmEntry": "Confirm Entry",
     "resetEntry": "Reset Entry"
   },
+  "spreadChart": {
+    "entry": "Entry",
+    "exit": "Exit",
+    "myEntry": "My Entry",
+    "exportCsv": "Export spread data as CSV",
+    "csv": "CSV"
+  },
   "fundingChart": {
     "title": "Funding Rate",
     "every": "every {{hours}}h",

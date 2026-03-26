@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { createChart, IChartApi, ISeriesApi, LineStyle, ColorType, UTCTimestamp } from 'lightweight-charts'
 
 interface SpreadPoint { time: number; value: number }
@@ -36,6 +37,7 @@ function exportCsv(entryHistory: SpreadPoint[], exitHistory: SpreadPoint[]) {
 }
 
 export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread, label }: Props) {
+  const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<IChartApi | null>(null)
   const entrySeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
@@ -238,14 +240,14 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
         <div className="px-4 py-2 border-b border-neutral-800 flex items-center gap-3">
           <span className="text-sm font-medium text-neutral-300">{label}</span>
           <button onClick={toggleEntry} className={`flex items-center gap-1.5 text-xs transition-opacity ${entryVisible ? 'text-green-400' : 'text-neutral-600 opacity-50'}`}>
-            <span className="w-3 h-0.5 bg-green-500 inline-block" /> Entry
+            <span className="w-3 h-0.5 bg-green-500 inline-block" /> {t('spreadChart.entry')}
           </button>
           <button onClick={toggleExit} className={`flex items-center gap-1.5 text-xs transition-opacity ${exitVisible ? 'text-red-400' : 'text-neutral-600 opacity-50'}`}>
-            <span className="w-3 h-0.5 bg-red-500 inline-block" /> Exit
+            <span className="w-3 h-0.5 bg-red-500 inline-block" /> {t('spreadChart.exit')}
           </button>
           {confirmedSpread !== null && (
             <span className="flex items-center gap-1.5 text-xs text-green-400">
-              <span className="w-3 h-0.5 border-t-2 border-dashed border-green-500 inline-block" /> My Entry
+              <span className="w-3 h-0.5 border-t-2 border-dashed border-green-500 inline-block" /> {t('spreadChart.myEntry')}
             </span>
           )}
           <div className="flex items-center gap-1 ml-2 border-l border-neutral-800 pl-2">
@@ -267,9 +269,9 @@ export default function SpreadChart({ entryHistory, exitHistory, confirmedSpread
             <button
               onClick={() => exportCsv(entryHistory, exitHistory)}
               className="ml-auto text-[10px] text-neutral-600 hover:text-neutral-300 border border-neutral-800 hover:border-neutral-600 px-2 py-0.5 rounded transition-colors"
-              title="Export spread data as CSV"
+              title={t('spreadChart.exportCsv')}
             >
-              CSV
+              {t('spreadChart.csv')}
             </button>
           )}
         </div>

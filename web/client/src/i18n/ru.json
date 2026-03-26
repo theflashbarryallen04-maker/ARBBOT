@@ -209,6 +209,13 @@
     "confirmEntry": "Подтвердить вход",
     "resetEntry": "Сбросить вход"
   },
+  "spreadChart": {
+    "entry": "Вход",
+    "exit": "Выход",
+    "myEntry": "Мой вход",
+    "exportCsv": "Экспорт данных спреда в CSV",
+    "csv": "CSV"
+  },
   "fundingChart": {
     "title": "Ставка финансирования",
     "every": "каждые {{hours}}ч",
