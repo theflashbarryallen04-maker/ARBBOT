@@ -28,11 +28,11 @@
 
 Твои задачи — фронтенд. Сделай `git pull` и начинай с 1.2 и 1.4 (баг-фиксы). Полный список в `tasks/2026-03-25-kreaker-platform.md`.
 
-Данные для `.env`:
-```
-SUPABASE_URL=https://ptnizdgqyermvvshclqz.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=sb_secret_O5pgaDkVPyoanVHxOWmTfw_D6_29dI6
-SITE_PASSWORD=kreaker2026
-```
+Данные для `.env` — получи у Данила в Telegram (не храним секреты в git).
+
+---
+
+## 2026-03-26 | Данил → Максим
+Макс, мы ротировали Supabase Service Role Key (старый был скомпрометирован — попал в git-историю). Данил скинул тебе новый ключ в Telegram. Обнови его в своём `.env` файле — строка `SUPABASE_SERVICE_ROLE_KEY`. Без этого бэкенд не будет работать.
 
 ---
