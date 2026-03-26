@@ -80,60 +80,101 @@ export class MonitoringService {
     return results;
   }
 
-  /** Fetches order history from Supabase bot_logs. */
+  /**
+   * Fetches order history from Supabase bot_logs.
+   *
+   * bot_logs schema: id, bot_id, timestamp, level, message, details(JSONB).
+   * Order data (exchange, symbol, side, price, etc.) lives inside the `details`
+   * JSONB column. We filter by bot_id and look for rows whose details contain
+   * order-related fields.
+   *
+   * TODO: once a dedicated orders table exists, query that instead.
+   */
   async getOrderHistory(userId: string, botId: string): Promise<OrderRecord[]> {
     const { data, error } = await this.supabase.getClient()
       .from('bot_logs')
-      .select('*')
-      .eq('user_id', userId)
+      .select('id, bot_id, timestamp, level, message, details')
       .eq('bot_id', botId)
-      .eq('type', 'order')
-      .order('created_at', { ascending: false })
-      .limit(100);
+      .order('timestamp', { ascending: false })
+      .limit(200);
 
     if (error) {
       this.logger.error(`Failed to fetch order history: ${error.message}`);
       return [];
     }
 
-    return (data ?? []).map((row: Record<string, unknown>) => ({
-      timestamp: String(row.created_at ?? ''),
-      exchange: String(row.exchange ?? ''),
-      symbol: String(row.symbol ?? ''),
-      side: String(row.side ?? ''),
-      type: String(row.order_type ?? ''),
-      price: String(row.price ?? '0'),
-      amount: String(row.amount ?? '0'),
-      filled: String(row.filled ?? '0'),
-      status: String(row.status ?? ''),
-      fees: String(row.fees ?? '0'),
-    }));
+    const results: OrderRecord[] = [];
+
+    for (const row of data ?? []) {
+      const details = row.details as Record<string, unknown> | null;
+      if (!details) continue;
+
+      // Only include rows that contain order-related data in details
+      if (!details.symbol && !details.side) continue;
+
+      results.push({
+        timestamp: String(row.timestamp ?? ''),
+        exchange: String(details.exchange ?? ''),
+        symbol: String(details.symbol ?? ''),
+        side: String(details.side ?? ''),
+        type: String(details.order_type ?? details.type ?? ''),
+        price: String(details.price ?? '0'),
+        amount: String(details.amount ?? '0'),
+        filled: String(details.filled ?? '0'),
+        status: String(details.status ?? ''),
+        fees: String(details.fees ?? '0'),
+      });
+    }
+
+    return results;
   }
 
-  /** Computes P&L summary from order history and current positions. */
+  /**
+   * Computes P&L summary from order history and current positions.
+   *
+   * realized = sum(sell notional) - sum(buy notional), where notional = price * filled.
+   * This gives a rough realized P&L: positive when sells exceed buys.
+   * For a single-side position (only buys or only sells) the value represents
+   * the notional exposure with appropriate sign.
+   *
+   * TODO: unrealized P&L requires fetching current mark prices from exchanges
+   *       and comparing against entry prices. Currently hardcoded to 0.
+   */
   async getPnl(userId: string, botId: string): Promise<PnlSummary> {
     const orders = await this.getOrderHistory(userId, botId);
 
-    let realized = new Decimal(0);
+    let sellVolume = new Decimal(0);
+    let buyVolume = new Decimal(0);
     let funding = new Decimal(0);
     let fees = new Decimal(0);
 
     for (const order of orders) {
-      realized = realized.plus(new Decimal(order.price || '0').times(new Decimal(order.filled || '0')));
+      const notional = new Decimal(order.price || '0').times(new Decimal(order.filled || '0'));
+      if (order.side === 'sell') {
+        sellVolume = sellVolume.plus(notional);
+      } else {
+        buyVolume = buyVolume.plus(notional);
+      }
       fees = fees.plus(new Decimal(order.fees || '0'));
     }
 
+    const realized = sellVolume.minus(buyVolume);
+
+    // Fetch funding-related log entries from bot_logs.
+    // bot_logs has no `type` or `amount` columns — data lives in `details` JSONB.
+    // We look for rows where details.type === 'funding'.
     const { data: fundingRows } = await this.supabase.getClient()
       .from('bot_logs')
-      .select('amount')
-      .eq('user_id', userId)
-      .eq('bot_id', botId)
-      .eq('type', 'funding');
+      .select('id, details')
+      .eq('bot_id', botId);
 
     for (const row of fundingRows ?? []) {
-      funding = funding.plus(new Decimal(String((row as Record<string, unknown>).amount ?? '0')));
+      const details = (row as Record<string, unknown>).details as Record<string, unknown> | null;
+      if (!details || details.type !== 'funding') continue;
+      funding = funding.plus(new Decimal(String(details.amount ?? '0')));
     }
 
+    // TODO: compute unrealized from current mark prices vs entry prices
     const unrealized = new Decimal(0);
     const net = realized.plus(funding).minus(fees).plus(unrealized);
 

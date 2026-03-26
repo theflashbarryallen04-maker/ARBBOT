@@ -634,13 +634,15 @@ CREATE POLICY bot_logs_self ON public.bot_logs FOR ALL
 
 Юзер добавляет пары в избранное — видит их графики спредов на одной странице.
 
-**Backend [danil]:**
+**Backend [danil]:** DONE (2026-03-25)
 
-| # | File | Purpose | Lines (est.) |
-| - | ---- | ------- | ------------ |
-| 1 | `web/server-nest/src/watchlist/watchlist.module.ts` | Module | 10 |
-| 2 | `web/server-nest/src/watchlist/watchlist.controller.ts` | CRUD watchlist items | 40 |
-| 3 | `web/server-nest/src/watchlist/watchlist.service.ts` | Add/remove pairs, get with spread data | 60 |
+| # | File | Purpose | Lines (est.) | Status |
+| - | ---- | ------- | ------------ | ------ |
+| 1 | `web/server-nest/src/watchlist/watchlist.module.ts` | Module | 13 | DONE |
+| 2 | `web/server-nest/src/watchlist/watchlist.controller.ts` | CRUD watchlist items | 86 | DONE |
+| 3 | `web/server-nest/src/watchlist/watchlist.service.ts` | Add/remove pairs, get with spread data | 87 | DONE |
+| 4 | `web/server-nest/supabase/migrations/003_watchlist.sql` | DB migration | 16 | DONE |
+| 5 | `web/server-nest/src/watchlist/watchlist.service.spec.ts` | Unit tests (9 tests) | 133 | DONE |
 
 DB table (добавить в миграцию):
 ```sql

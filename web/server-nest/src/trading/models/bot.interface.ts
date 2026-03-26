@@ -56,3 +56,10 @@ export interface CreateBotDto {
 export interface StartBotDto {
   password: string;
 }
+
+/** A single bot log entry returned by the API. */
+export interface BotLogEntry {
+  timestamp: string;
+  level: string;
+  message: string;
+}

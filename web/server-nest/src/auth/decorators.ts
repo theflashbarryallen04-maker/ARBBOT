@@ -14,3 +14,5 @@ export const CurrentUser = createParamDecorator(
     return (request as unknown as Record<string, unknown>)['user'];
   },
 );
+
+export { Roles, ROLES_KEY } from './roles.decorator';

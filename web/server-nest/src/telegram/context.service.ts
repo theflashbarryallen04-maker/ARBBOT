@@ -72,10 +72,10 @@ export class ContextService {
       const since = new Date(Date.now() - HOURS_24_MS).toISOString();
       const { count, error } = await this.supabase
         .getClient()
-        .from('bot_logs')
+        .from('server_logs')
         .select('id', { count: 'exact', head: true })
         .eq('level', 'error')
-        .gte('created_at', since);
+        .gte('timestamp', since);
       if (error) throw error;
       return count ?? 0;
     } catch (err: unknown) {
@@ -88,16 +88,16 @@ export class ContextService {
     try {
       const { data, error } = await this.supabase
         .getClient()
-        .from('bot_logs')
-        .select('message, source, created_at')
+        .from('server_logs')
+        .select('message, source, timestamp')
         .eq('level', 'error')
-        .order('created_at', { ascending: false })
+        .order('timestamp', { ascending: false })
         .limit(RECENT_ERRORS_LIMIT);
       if (error) throw error;
       return (data ?? []).map((row: Record<string, unknown>) => ({
         message: String(row['message'] ?? ''),
         source: String(row['source'] ?? 'unknown'),
-        createdAt: String(row['created_at'] ?? ''),
+        createdAt: String(row['timestamp'] ?? ''),
       }));
     } catch (err: unknown) {
       this.logger.error(`Failed to fetch recent errors: ${err instanceof Error ? err.message : String(err)}`);

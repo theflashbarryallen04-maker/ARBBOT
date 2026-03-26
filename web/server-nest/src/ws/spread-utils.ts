@@ -6,6 +6,8 @@ export interface ClientState {
   userId: string | null;
   setupId: number | null;
   username: string | null;
+  /** Cached setup row to avoid repeated DB queries on every tick. */
+  cachedSetup: Record<string, unknown> | null;
 }
 
 /** Live price snapshot for a subscription key. */

@@ -41,7 +41,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   handleConnection(ws: WebSocket): void {
-    const client: ClientState = { ws, userId: null, setupId: null, username: null };
+    const client: ClientState = { ws, userId: null, setupId: null, username: null, cachedSetup: null };
     this.clients.set(ws, client);
     this.send(ws, { type: 'ready' });
 
@@ -129,6 +129,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const client = this.clients.get(ws);
     if (!client) return;
     client.setupId = setupId;
+    client.cachedSetup = setup;
 
     const coin = String(setup.coin).toUpperCase();
     this.ensureSubscription(String(setup.exchange_a), coin, marketTypeFromAction(String(setup.action_a)), ws);
@@ -138,13 +139,9 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private notifySpreadUpdate(exchange: string, coin: string): void {
     this.clients.forEach((client, ws) => {
-      if (!client.setupId) return;
-      this.getSetupForClient(client).then((setup) => {
-        if (!setup || String(setup['coin'] ?? '').toUpperCase() !== coin) return;
-        this.sendSpreadForSetup(ws, setup);
-      }).catch((err: Error) => {
-        this.logger.error(`Spread notify error: ${err.message}`);
-      });
+      if (!client.setupId || !client.cachedSetup) return;
+      if (String(client.cachedSetup['coin'] ?? '').toUpperCase() !== coin) return;
+      this.sendSpreadForSetup(ws, client.cachedSetup);
     });
   }
 
@@ -157,10 +154,12 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return;
     }
 
+    if (msg['type'] === 'ping') { this.send(ws, { type: 'pong' }); return; }
+
     if (msg['type'] === 'auth') await this.handleAuth(ws, client, String(msg['token'] ?? ''));
     else if (msg['type'] === 'subscribe' && client.userId && msg['setupId']) {
       await this.handleSubscribe(ws, client, Number(msg['setupId']));
-    } else if (msg['type'] === 'unsubscribe') client.setupId = null;
+    } else if (msg['type'] === 'unsubscribe') { client.setupId = null; client.cachedSetup = null; }
   }
 
   private async handleAuth(ws: WebSocket, client: ClientState, token: string): Promise<void> {

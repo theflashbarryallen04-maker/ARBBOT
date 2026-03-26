@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import WebSocket from 'ws';
+import * as WebSocket from 'ws';
 import zlib from 'zlib';
 import {
   ExchangeAdapter,
@@ -82,7 +82,7 @@ export class BingxAdapter implements ExchangeAdapter, OnModuleInit {
           if (msg.dataType?.includes('@bookTicker') && msg.data) {
             const d = msg.data;
             const sym = d.symbol || (msg.dataType as string).replace('@bookTicker', '');
-            const update: PriceUpdate = { bid: parseFloat(d.bidPrice || d.b), ask: parseFloat(d.askPrice || d.a) };
+            const update: PriceUpdate = { bid: Number(d.bidPrice || d.b), ask: Number(d.askPrice || d.a) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(sym)?.forEach((cb) => cb(update));
           }
         } catch (e: unknown) {
@@ -155,7 +155,7 @@ export class BingxAdapter implements ExchangeAdapter, OnModuleInit {
           const data = (await res.json()) as Record<string, unknown> & { data?: Record<string, string | number> };
           if (data.data) {
             const u: FundingUpdate = {
-              rate: parseFloat(String(data.data.lastFundingRate)),
+              rate: Number(data.data.lastFundingRate), // TODO: migrate to string for Decimal precision
               nextTime: Math.floor(Number(data.data.nextFundingTime) / 1000),
             };
             entry.callbacks.forEach((cb) => cb(u));
@@ -192,7 +192,7 @@ export class BingxAdapter implements ExchangeAdapter, OnModuleInit {
         .filter((d) => Math.floor(parseInt(d.fundingTime) / 1000) >= since)
         .map((d, i, arr) => ({
           timestamp: Math.floor(parseInt(d.fundingTime) / 1000),
-          rate: parseFloat(d.fundingRate),
+          rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
           nextTime: arr[i - 1]
             ? Math.floor(parseInt(arr[i - 1].fundingTime) / 1000)
             : Math.floor(parseInt(d.fundingTime) / 1000) + DEFAULT_FUNDING_INTERVAL_SEC,
@@ -231,7 +231,7 @@ export class BingxAdapter implements ExchangeAdapter, OnModuleInit {
         const list = (resp as Record<string, unknown> & { data?: Array<Record<string, string>> } | null)?.data;
         if (!Array.isArray(list)) continue;
         for (const c of list) {
-          results.push({ time: Math.floor(parseFloat(c.time) / 1000), close: parseFloat(c.close) });
+          results.push({ time: Math.floor(Number(c.time) / 1000), close: Number(c.close) });
         }
       }
       this.logger.log(`getKlines ${coin}: ${results.length} candles`);

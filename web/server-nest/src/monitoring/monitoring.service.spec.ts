@@ -1,29 +1,41 @@
 import { MonitoringService } from './monitoring.service';
 import Decimal from 'decimal.js';
 
-/** Creates a mock SupabaseService with chainable query builder. */
+/**
+ * Creates a mock SupabaseService with chainable query builder.
+ * Supports per-table result overrides via setTableResult(table, data, error).
+ */
 function createMockSupabase() {
-  const mockResult = { data: null as unknown, error: null as unknown };
+  const defaultResult = { data: null as unknown, error: null as unknown };
+  const tableResults = new Map<string, { data: unknown; error: unknown }>();
 
-  const chainable = {
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    order: jest.fn().mockReturnThis(),
-    limit: jest.fn().mockImplementation(() => Promise.resolve(mockResult)),
-    then: undefined as unknown,
-  };
+  function buildChainable(result: { data: unknown; error: unknown }) {
+    const chainable: Record<string, unknown> = {
+      select: jest.fn().mockImplementation(() => chainable),
+      eq: jest.fn().mockImplementation(() => chainable),
+      order: jest.fn().mockImplementation(() => chainable),
+      limit: jest.fn().mockImplementation(() => Promise.resolve(result)),
+    };
+    Object.defineProperty(chainable, 'then', {
+      get: () => (resolve: (v: unknown) => void) => resolve(result),
+    });
+    return chainable;
+  }
 
-  Object.defineProperty(chainable, 'then', {
-    get: () => (resolve: (v: unknown) => void) => resolve(mockResult),
+  const fromFn = jest.fn().mockImplementation((table: string) => {
+    const tableResult = tableResults.get(table);
+    return buildChainable(tableResult ?? defaultResult);
   });
 
   return {
-    getClient: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue(chainable) }),
-    chainable,
-    mockResult,
+    getClient: jest.fn().mockReturnValue({ from: fromFn }),
+    fromFn,
     setResult(data: unknown, error: unknown = null) {
-      mockResult.data = data;
-      mockResult.error = error;
+      defaultResult.data = data;
+      defaultResult.error = error;
+    },
+    setTableResult(table: string, data: unknown, error: unknown = null) {
+      tableResults.set(table, { data, error });
     },
   };
 }
@@ -76,45 +88,86 @@ describe('MonitoringService', () => {
       expect(result).toEqual([]);
     });
 
-    it('should map order rows correctly', async () => {
+    it('should extract order data from details JSONB', async () => {
       mockSupabase.setResult([{
-        created_at: '2026-01-01T00:00:00Z',
-        exchange: 'binance',
-        symbol: 'BTC/USDT',
-        side: 'buy',
-        order_type: 'limit',
-        price: '50000',
-        amount: '0.1',
-        filled: '0.1',
-        status: 'closed',
-        fees: '5',
+        id: 1,
+        bot_id: 'bot1',
+        timestamp: '2026-01-01T00:00:00Z',
+        level: 'info',
+        message: 'order placed',
+        details: {
+          exchange: 'binance',
+          symbol: 'BTC/USDT',
+          side: 'buy',
+          order_type: 'limit',
+          price: '50000',
+          amount: '0.1',
+          filled: '0.1',
+          status: 'closed',
+          fees: '5',
+        },
       }]);
       const result = await service.getOrderHistory('user1', 'bot1');
       expect(result).toHaveLength(1);
       expect(result[0].symbol).toBe('BTC/USDT');
       expect(result[0].price).toBe('50000');
+      expect(result[0].type).toBe('limit');
+    });
+
+    it('should skip rows without order data in details', async () => {
+      mockSupabase.setResult([{
+        id: 2,
+        bot_id: 'bot1',
+        timestamp: '2026-01-01T00:00:00Z',
+        level: 'info',
+        message: 'bot started',
+        details: { event: 'start' },
+      }]);
+      const result = await service.getOrderHistory('user1', 'bot1');
+      expect(result).toHaveLength(0);
     });
   });
 
   describe('getPnl', () => {
-    it('should compute net from realized + funding - fees', async () => {
-      // Order history mock
-      mockSupabase.setResult([{
-        created_at: '2026-01-01T00:00:00Z',
-        exchange: 'binance',
-        symbol: 'BTC/USDT',
-        side: 'buy',
-        order_type: 'limit',
-        price: '100',
-        amount: '1',
-        filled: '1',
-        status: 'closed',
-        fees: '2',
-      }]);
+    it('should compute net = (sell - buy) + funding - fees', async () => {
+      // Spy on getOrderHistory to return controlled order data
+      // without relying on the shared Supabase mock for both queries.
+      jest.spyOn(service, 'getOrderHistory').mockResolvedValue([
+        {
+          timestamp: '2026-01-01T00:00:00Z',
+          exchange: 'binance',
+          symbol: 'BTC/USDT',
+          side: 'buy',
+          type: 'limit',
+          price: '100',
+          amount: '1',
+          filled: '1',
+          status: 'closed',
+          fees: '1',
+        },
+        {
+          timestamp: '2026-01-02T00:00:00Z',
+          exchange: 'binance',
+          symbol: 'BTC/USDT',
+          side: 'sell',
+          type: 'limit',
+          price: '200',
+          amount: '1',
+          filled: '1',
+          status: 'closed',
+          fees: '1',
+        },
+      ]);
+
+      // Supabase call for funding rows returns empty
+      mockSupabase.setResult([]);
 
       const result = await service.getPnl('user1', 'bot1');
+      // realized = sell_volume(200) - buy_volume(100) = 100
       expect(new Decimal(result.realized).toString()).toBe('100');
+      // fees = 1 + 1 = 2
       expect(new Decimal(result.fees).toString()).toBe('2');
+      // net = 100 + 0(funding) - 2(fees) + 0(unrealized) = 98
       expect(new Decimal(result.net).toNumber()).toBe(98);
     });
   });

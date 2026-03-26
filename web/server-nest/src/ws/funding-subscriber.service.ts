@@ -113,17 +113,14 @@ export class FundingSubscriberService implements OnModuleDestroy {
       rate, nextTime, intervalHours,
     };
 
+    const coinUpper = coin.toUpperCase();
     this.wsGateway.clients.forEach((client, ws) => {
-      this.wsGateway.getSetupForClient(client).then((setup) => {
-        if (!setup) return;
-        const setupCoin = String(setup['coin'] ?? '').toUpperCase();
-        if (setupCoin !== coin.toUpperCase()) return;
-        if (setup['exchange_a'] === exchange || setup['exchange_b'] === exchange) {
-          this.wsGateway.send(ws, msg);
-        }
-      }).catch((err: Error) => {
-        this.logger.error(`Funding broadcast error: ${err.message}`);
-      });
+      if (!client.cachedSetup) return;
+      const setupCoin = String(client.cachedSetup['coin'] ?? '').toUpperCase();
+      if (setupCoin !== coinUpper) return;
+      if (client.cachedSetup['exchange_a'] === exchange || client.cachedSetup['exchange_b'] === exchange) {
+        this.wsGateway.send(ws, msg);
+      }
     });
   }
 
@@ -143,13 +140,13 @@ export class FundingSubscriberService implements OnModuleDestroy {
       exchange,
       symbol: sym,
       timestamp: p.timestamp,
-      rate: p.rate,
-      next_time: p.nextTime,
+      funding_rate: p.rate,
+      next_funding_time: p.nextTime,
     }));
 
     const { error } = await supabase
       .from('funding_history')
-      .upsert(rows, { onConflict: 'exchange,symbol,timestamp' });
+      .upsert(rows, { onConflict: 'exchange,symbol,next_funding_time' });
 
     if (error) {
       this.logger.error(`Funding history upsert failed ${exchange}:${coin}: ${error.message}`);

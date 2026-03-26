@@ -160,10 +160,10 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     try {
       const { data, error } = await this.supabase
         .getClient()
-        .from('bot_logs')
-        .select('message, source, created_at')
+        .from('server_logs')
+        .select('message, source, timestamp')
         .eq('level', 'error')
-        .order('created_at', { ascending: false })
+        .order('timestamp', { ascending: false })
         .limit(ERRORS_LIMIT);
       if (error) throw error;
 
@@ -171,7 +171,7 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
 
       const lines = ['<b>Recent Errors</b>', ''];
       for (const row of data) {
-        const time = String(row.created_at ?? '').slice(11, 19);
+        const time = String(row.timestamp ?? '').slice(11, 19);
         const src = String(row.source ?? '');
         const msg = String(row.message ?? '').slice(0, 120);
         lines.push(`[${time}] ${src}: ${msg}`);

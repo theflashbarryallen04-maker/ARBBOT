@@ -11,13 +11,13 @@ import { SupabaseService } from '../config/supabase.service';
 
 const EMAIL_DOMAIN = 'kreaker.local';
 
-interface AuthUser {
+export interface AuthUser {
   id: string;
   username: string;
   role: string;
 }
 
-interface AuthResult {
+export interface AuthResult {
   token: string;
   user: AuthUser;
 }

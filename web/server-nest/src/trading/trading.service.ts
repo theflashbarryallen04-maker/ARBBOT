@@ -4,11 +4,14 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { SupabaseService } from '../config/supabase.service';
 import { CredentialsService } from '../credentials/credentials.service';
+import { WsGateway } from '../ws/ws.gateway';
 import { ArbitrageEngine, EngineConfig } from './engine/arbitrage-engine';
-import { BotConfig, BotMode, BotRecord, BotStatus } from './models/bot.interface';
+import { ProgressUpdate } from './engine/types';
+import { BotConfig, BotLogEntry, BotMode, BotRecord, BotStatus } from './models/bot.interface';
 import { MAX_BOTS_PER_USER } from './constants';
 
 const BOTS_TABLE = 'bots';
@@ -19,14 +22,60 @@ interface CcxtConstructor {
 }
 
 @Injectable()
-export class TradingService {
+export class TradingService implements OnModuleInit {
   private readonly logger = new Logger(TradingService.name);
   private readonly runningEngines = new Map<string, ArbitrageEngine>();
+  /** Maps botId to BotConfig for duplicate-pair detection among running bots. */
+  private readonly runningBotConfigs = new Map<string, BotConfig>();
+  /** Maps botId to userId for WS notifications from background engine. */
+  private readonly botOwners = new Map<string, string>();
 
   constructor(
     private readonly supabase: SupabaseService,
     private readonly credentials: CredentialsService,
+    private readonly wsGateway: WsGateway,
   ) {}
+
+  /**
+   * On server startup, reset any bots stuck in 'running' status.
+   * After a restart (e.g. Railway cold start) the in-memory engine Map is empty,
+   * but Supabase may still show bots as 'running'. Mark them as 'error' so the
+   * user knows they need to restart manually.
+   */
+  async onModuleInit(): Promise<void> {
+    try {
+      const { data, error } = await this.supabase.getClient()
+        .from(BOTS_TABLE)
+        .select('id')
+        .eq('status', BotStatus.RUNNING);
+
+      if (error) {
+        this.logger.error(`Failed to query running bots on startup: ${error.message}`);
+        return;
+      }
+
+      const staleBots = data ?? [];
+      if (staleBots.length === 0) return;
+
+      const ids = staleBots.map((row: Record<string, unknown>) => String(row['id']));
+      this.logger.warn(`Found ${ids.length} bot(s) stuck in 'running' after restart: ${ids.join(', ')}`);
+
+      const errorMsg = 'Server restarted — bot stopped. Please restart manually.';
+      const { error: updateError } = await this.supabase.getClient()
+        .from(BOTS_TABLE)
+        .update({ status: BotStatus.ERROR, error_message: errorMsg, updated_at: new Date().toISOString() })
+        .eq('status', BotStatus.RUNNING);
+
+      if (updateError) {
+        this.logger.error(`Failed to reset stale bots: ${updateError.message}`);
+      } else {
+        this.logger.log(`Reset ${ids.length} stale bot(s) to 'error' status.`);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`onModuleInit error: ${msg}`);
+    }
+  }
 
   /** Create a new bot record in Supabase. */
   async create(userId: string, config: BotConfig): Promise<BotRecord> {
@@ -35,7 +84,7 @@ export class TradingService {
     }
     const { data, error } = await this.supabase.getClient()
       .from(BOTS_TABLE)
-      .insert({ user_id: userId, config, status: BotStatus.STOPPED, filled_total: '0', error_message: null })
+      .insert({ user_id: userId, config, status: BotStatus.STOPPED, filled_size: '0', error_message: null })
       .select('*').single();
     if (error) {
       this.logger.error(`Failed to create bot: ${error.message}`);
@@ -53,6 +102,20 @@ export class TradingService {
     const bot = await this.getOne(userId, botId);
     if (bot.status === BotStatus.RUNNING) {
       throw new BadRequestException('Bot is already running');
+    }
+
+    // Prevent two bots from running on the same pair (coin + exchanges)
+    const alreadyRunning = [...this.runningBotConfigs.entries()].some(
+      ([id, cfg]) =>
+        id !== botId &&
+        cfg.coin === bot.config.coin &&
+        cfg.longExchange === bot.config.longExchange &&
+        cfg.shortExchange === bot.config.shortExchange,
+    );
+    if (alreadyRunning) {
+      throw new BadRequestException(
+        `Another bot is already running on ${bot.config.coin} (${bot.config.longExchange}/${bot.config.shortExchange})`,
+      );
     }
 
     const config = bot.config;
@@ -80,10 +143,14 @@ export class TradingService {
       shortEx as never,
       engineConfig,
       (id, level, message) => this.writeLog(id, level, message),
+      (update: ProgressUpdate) => this.handleEngineProgress(userId, update),
     );
 
     this.runningEngines.set(botId, engine);
+    this.runningBotConfigs.set(botId, config);
+    this.botOwners.set(botId, userId);
     await this.updateStatus(botId, BotStatus.RUNNING);
+    this.emitBotUpdate(userId, botId, { status: BotStatus.RUNNING });
 
     // Run engine in background — do not await
     engine.start().catch(async (err: unknown) => {
@@ -91,6 +158,9 @@ export class TradingService {
       this.logger.error(`Engine ${botId} crashed: ${msg}`);
       await this.updateStatus(botId, BotStatus.ERROR, msg);
       this.runningEngines.delete(botId);
+      this.runningBotConfigs.delete(botId);
+      this.emitBotUpdate(userId, botId, { status: BotStatus.ERROR });
+      this.emitErrorEvent(userId, 'trading-engine', msg);
     });
   }
 
@@ -105,7 +175,10 @@ export class TradingService {
 
     await engine.stop();
     this.runningEngines.delete(botId);
+    this.runningBotConfigs.delete(botId);
     await this.updateStatus(botId, BotStatus.STOPPED);
+    this.emitBotUpdate(userId, botId, { status: BotStatus.STOPPED });
+    this.botOwners.delete(botId);
   }
 
   /** Get all bots for a user. */
@@ -128,6 +201,29 @@ export class TradingService {
       record.filledTotal = engine.getFilledTotal().toString();
     }
     return record;
+  }
+
+  /** Get logs for a bot (with ownership check). */
+  async getBotLogs(userId: string, botId: string): Promise<BotLogEntry[]> {
+    await this.getOne(userId, botId);
+
+    const { data, error } = await this.supabase.getClient()
+      .from(BOT_LOGS_TABLE)
+      .select('*')
+      .eq('bot_id', botId)
+      .order('timestamp', { ascending: false })
+      .limit(100);
+
+    if (error) {
+      this.logger.error(`Failed to fetch bot logs: ${error.message}`);
+      throw new BadRequestException(`Failed to fetch bot logs: ${error.message}`);
+    }
+
+    return (data ?? []).map((row: Record<string, unknown>) => ({
+      timestamp: String(row['timestamp']),
+      level: String(row['level'] ?? 'info'),
+      message: String(row['message'] ?? ''),
+    }));
   }
 
   /** Delete a stopped bot. */
@@ -179,13 +275,49 @@ export class TradingService {
     return new ExchangeClass(cfg);
   }
 
+  /** Handle progress callbacks from the engine and forward via WebSocket. */
+  private handleEngineProgress(userId: string, update: ProgressUpdate): void {
+    this.emitBotUpdate(userId, update.botId, {
+      status: update.status,
+      filledSize: update.filledSize,
+      currentSpread: update.currentSpread ?? undefined,
+    });
+    // If engine transitioned to error, also emit error_event
+    if (update.status === BotStatus.ERROR) {
+      this.emitErrorEvent(userId, 'trading-engine', `Bot ${update.botId} halted`);
+    }
+  }
+
+  /** Send a bot_update WS event to all connections of the user. */
+  private emitBotUpdate(
+    userId: string,
+    botId: string,
+    payload: { status?: string; filledSize?: string; currentSpread?: string },
+  ): void {
+    this.wsGateway.notifyUser(userId, {
+      type: 'bot_update',
+      botId,
+      ...payload,
+    });
+  }
+
+  /** Send an error_event WS event to all connections of the user. */
+  private emitErrorEvent(userId: string, source: string, message: string): void {
+    this.wsGateway.notifyUser(userId, {
+      type: 'error_event',
+      source,
+      message,
+      timestamp: Date.now(),
+    });
+  }
+
   private mapRow(row: Record<string, unknown>): BotRecord {
     return {
       id: String(row['id']),
       userId: String(row['user_id']),
       config: row['config'] as BotConfig,
       status: row['status'] as BotStatus,
-      filledTotal: String(row['filled_total'] ?? '0'),
+      filledTotal: String(row['filled_size'] ?? '0'),
       errorMessage: (row['error_message'] as string) ?? null,
       createdAt: String(row['created_at']),
       updatedAt: String(row['updated_at'] ?? row['created_at']),

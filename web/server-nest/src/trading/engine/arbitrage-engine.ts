@@ -3,7 +3,8 @@ import { Logger } from '@nestjs/common';
 import { BotMode, BotStatus } from '../models/bot.interface';
 import { OrderExecutor } from './order-executor';
 import { RiskManager } from './risk-manager';
-import { CcxtExchange, LogCallback, sleep } from './types';
+import { CcxtExchange, LogCallback, ProgressCallback, sleep } from './types';
+import { MIN_MINUTES_BEFORE_FUNDING } from '../constants';
 
 const ZERO = new Decimal('0');
 
@@ -34,6 +35,7 @@ export class ArbitrageEngine {
     private readonly shortEx: CcxtExchange,
     private readonly config: EngineConfig,
     private readonly logCallback: LogCallback | null = null,
+    private readonly progressCallback: ProgressCallback | null = null,
   ) {
     this.riskManager = new RiskManager(
       longEx, shortEx, config.symbol,
@@ -55,6 +57,7 @@ export class ArbitrageEngine {
       `Engine started: ${this.config.mode} ${this.config.symbol} ` +
       `total=${this.config.totalSize} chunk=${this.config.chunkSize} spread=${this.config.targetSpread}%`,
     );
+    this.emitProgress();
     await this.runLoop();
   }
 
@@ -68,6 +71,7 @@ export class ArbitrageEngine {
     }
     this.status = BotStatus.STOPPED;
     await this.log('info', 'Engine stopped.');
+    this.emitProgress();
   }
 
   getStatus(): BotStatus { return this.status; }
@@ -97,8 +101,33 @@ export class ArbitrageEngine {
   private async runLoop(): Promise<void> {
     await this.waitForPrices();
     if (this.stopRequested) return;
-    if (this.config.mode === BotMode.CLOSE) await this.runCloseLoop();
-    else await this.runOpenLoop();
+
+    if (this.config.mode === BotMode.CLOSE) {
+      await this.runCloseLoop();
+    } else if (this.config.mode === BotMode.DUAL) {
+      await this.runDualLoop();
+    } else {
+      await this.runOpenLoop();
+    }
+  }
+
+  /**
+   * Dual mode: first run open loop until totalSize is filled,
+   * then automatically switch to close loop to unwind the position.
+   */
+  private async runDualLoop(): Promise<void> {
+    await this.log('info', 'Dual mode: starting open phase');
+    await this.runOpenLoop();
+
+    // If user requested stop or engine halted with error — do not proceed to close
+    if (this.stopRequested || this.status === BotStatus.ERROR) return;
+
+    // Open phase sets status to STOPPED via complete() — restore to RUNNING for close phase
+    this.status = BotStatus.RUNNING;
+    this.filledTotal = ZERO;
+    await this.log('info', 'Dual mode: open phase complete, switching to close phase');
+    this.emitProgress();
+    await this.runCloseLoop();
   }
   private async waitForPrices(): Promise<void> {
     await this.log('info', 'Waiting for price data...');
@@ -109,6 +138,7 @@ export class ArbitrageEngine {
       if (Date.now() >= deadline) {
         this.status = BotStatus.ERROR;
         await this.log('error', 'Price feed timeout after 20s');
+        this.emitProgress();
         return;
       }
       await sleep(1000);
@@ -154,7 +184,7 @@ export class ArbitrageEngine {
 
         // Pre-trade check MUST pass before execution (L-001, D-001)
         try {
-          const [ok, reason] = await this.riskManager.preTradeCheck();
+          const [ok, reason] = await this.riskManager.preTradeCheck(this.config.chunkSize, this.config.leverage);
           if (!ok) {
             await this.log('warn', `Pre-trade check failed: ${reason}`);
             await sleep(1000);
@@ -189,11 +219,17 @@ export class ArbitrageEngine {
 
     // Pre-trade check MUST pass (L-001, D-001)
     try {
-      const [ok, reason] = await this.riskManager.preTradeCheck();
+      const [ok, reason] = await this.riskManager.preTradeCheck(this.config.chunkSize, this.config.leverage);
       if (!ok) { await this.log('warn', `Pre-trade check failed: ${reason}`); return; }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`Pre-trade check error: ${msg}`);
+      return;
+    }
+
+    // Check time until next funding period — skip entry if too close
+    if (await this.isTooCloseToFunding()) {
+      await this.log('info', `Skipping entry: less than ${MIN_MINUTES_BEFORE_FUNDING} min until funding`);
       return;
     }
 
@@ -219,6 +255,7 @@ export class ArbitrageEngine {
       await this.log('info',
         `${mode === 'open' ? 'Opened' : 'Closed'}: ${filled} | ${this.filledTotal}/${this.config.totalSize} (${pct.toFixed(1)}%)`,
       );
+      this.emitProgress();
     }
 
     const [ok, reason] = await this.riskManager.recordFill(filled, mode);
@@ -228,6 +265,7 @@ export class ArbitrageEngine {
   private async halt(reason: string): Promise<void> {
     this.status = BotStatus.ERROR;
     await this.log('error', `ENGINE HALTED: ${reason}`);
+    this.emitProgress();
   }
 
   private async complete(mode: string): Promise<void> {
@@ -235,6 +273,37 @@ export class ArbitrageEngine {
     await this.log('info', mode === 'open'
       ? `Complete! Total filled: ${this.filledTotal}`
       : `Close complete! Total: ${this.filledTotal}`);
+    this.emitProgress();
+  }
+
+  /** Notify listeners about current progress (status, filled, spread). */
+  private emitProgress(): void {
+    if (!this.progressCallback) return;
+    const spread = this.getSpread();
+    this.progressCallback({
+      botId: this.config.botId,
+      status: this.status,
+      filledSize: this.filledTotal.toString(),
+      currentSpread: spread !== null ? spread.toFixed(4) : null,
+    });
+  }
+
+  /**
+   * Check if the next funding period is too close to safely open a position.
+   * Returns true if less than MIN_MINUTES_BEFORE_FUNDING minutes remain.
+   */
+  private async isTooCloseToFunding(): Promise<boolean> {
+    try {
+      const rate = await this.longEx.fetchFundingRate(this.config.symbol);
+      const nextTs = rate['fundingTimestamp'] as number | undefined;
+      if (!nextTs) return false; // Can't determine — allow entry
+      const minutesUntilFunding = (nextTs - Date.now()) / 60_000;
+      return minutesUntilFunding >= 0 && minutesUntilFunding < MIN_MINUTES_BEFORE_FUNDING;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Failed to check funding time: ${msg}`);
+      return false; // On error, allow entry rather than blocking indefinitely
+    }
   }
 
   private async log(level: string, message: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import WebSocket from 'ws';
+import * as WebSocket from 'ws';
 import {
   ExchangeAdapter,
   MarketType,
@@ -77,13 +77,13 @@ export class OkxAdapter implements ExchangeAdapter, OnModuleInit {
           const msg = JSON.parse(raw);
           if (msg.arg?.channel === 'tickers' && msg.data?.[0]) {
             const d = msg.data[0];
-            const update: PriceUpdate = { bid: parseFloat(d.bidPx), ask: parseFloat(d.askPx) };
+            const update: PriceUpdate = { bid: Number(d.bidPx), ask: Number(d.askPx) }; // TODO: migrate to string for Decimal precision
             conn.priceCallbacks.get(msg.arg.instId)?.forEach((cb) => cb(update));
           }
           if (msg.arg?.channel === 'funding-rate' && msg.data?.[0]) {
             const d = msg.data[0];
             conn.fundingCallbacks.get(msg.arg.instId)?.forEach((cb) =>
-              cb({ rate: parseFloat(d.fundingRate), nextTime: Math.floor(parseInt(d.fundingTime) / 1000) }),
+              cb({ rate: Number(d.fundingRate), nextTime: Math.floor(parseInt(d.fundingTime) / 1000) }), // TODO: migrate to string for Decimal precision
             );
           }
         } catch (e: unknown) {
@@ -176,7 +176,7 @@ export class OkxAdapter implements ExchangeAdapter, OnModuleInit {
       return list
         .map((d, i, arr) => ({
           timestamp: Math.floor(parseInt(d.fundingTime) / 1000),
-          rate: parseFloat(d.fundingRate),
+          rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
           nextTime: i > 0
             ? Math.floor(parseInt(arr[i - 1].fundingTime) / 1000)
             : Math.floor(parseInt(d.fundingTime) / 1000) + DEFAULT_FUNDING_INTERVAL_SEC,
@@ -215,7 +215,7 @@ export class OkxAdapter implements ExchangeAdapter, OnModuleInit {
         for (const c of ((data as Record<string, unknown> & { data?: string[][] }).data || [])) {
           const ts = parseInt(c[0]);
           if (ts < sinceMs) continue;
-          results.push({ time: Math.floor(ts / 1000), close: parseFloat(c[4]) });
+          results.push({ time: Math.floor(ts / 1000), close: Number(c[4]) });
         }
       }
       this.logger.log(`getKlines ${coin} ${type}: ${results.length} candles`);

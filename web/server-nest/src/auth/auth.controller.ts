@@ -10,7 +10,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { AuthService } from './auth.service';
+import { AuthService, AuthResult, AuthUser } from './auth.service';
 import { CurrentUser, Public } from './decorators';
 
 interface RegisterBody {
@@ -40,7 +40,7 @@ export class AuthController {
   @Post('register')
   @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.CREATED)
-  async register(@Body() body: RegisterBody) {
+  async register(@Body() body: RegisterBody): Promise<AuthResult> {
     this.validateRegistrationInput(body);
     this.logger.log(`Registration attempt for username: ${body.username}`);
     return this.authService.register(body.username, body.password, body.sitePassword);
@@ -51,7 +51,7 @@ export class AuthController {
   @Post('login')
   @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
-  async login(@Body() body: LoginBody) {
+  async login(@Body() body: LoginBody): Promise<AuthResult> {
     this.validateLoginInput(body);
     this.logger.log(`Login attempt for username: ${body.username}`);
     return this.authService.login(body.username, body.password);
@@ -68,7 +68,7 @@ export class AuthController {
 
   /** GET /api/auth/me — return the currently authenticated user. */
   @Get('me')
-  async me(@CurrentUser() user: { id: string }) {
+  async me(@CurrentUser() user: { id: string }): Promise<AuthUser> {
     return this.authService.getProfile(user.id);
   }
 

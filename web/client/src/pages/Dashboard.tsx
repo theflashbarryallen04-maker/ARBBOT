@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import { clearAuth, getUsername } from '../lib/auth'
 import { useWebSocket } from '../hooks/useWebSocket'
@@ -9,14 +9,19 @@ import SpreadChart from '../components/SpreadChart'
 import FundingChart from '../components/FundingChart'
 import EntryPanel from '../components/EntryPanel'
 import KreackerLogo from '../components/KreackerLogo'
+import Navigation from '../components/Navigation'
+import { useTranslation } from 'react-i18next'
 
 interface SpreadPoint { time: number; value: number }
 interface FundingPoint { time: number; value: number }
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const location = useLocation()
   const username = getUsername()
   const { addToast } = useToast()
+  const { t } = useTranslation()
+  const prefillSetup = (location.state as any)?.prefillSetup ?? null
 
   const [setup, setSetup] = useState<any>(null)
   const [confirmedSpread, setConfirmedSpread] = useState<number | null>(null)
@@ -30,8 +35,10 @@ export default function Dashboard() {
   const [intervalHoursB, setIntervalHoursB] = useState(8)
   const [liveEntry, setLiveEntry] = useState<number | null>(null)
   const [liveExit, setLiveExit] = useState<number | null>(null)
+  const [livePriceA, setLivePriceA] = useState<number | null>(null)
+  const [livePriceB, setLivePriceB] = useState<number | null>(null)
 
-  const [showPanel, setShowPanel] = useState(true)
+  const [showPanel, setShowPanel] = useState(window.innerWidth >= 640)
   const [backfilling, setBackfilling] = useState(false)
   const lastHistoryUpdateRef = useRef(0)
 
@@ -49,6 +56,12 @@ export default function Dashboard() {
         setEntryHistory(prev => [...prev.slice(-5000), { time: now, value: msg.entrySpread }])
         setExitHistory(prev => [...prev.slice(-5000), { time: now, value: msg.exitSpread }])
       }
+    }
+
+    if (msg.type === 'price_update') {
+      const mid = (msg.bid + msg.ask) / 2
+      if (msg.exchange === setup?.exchange_a) setLivePriceA(mid)
+      if (msg.exchange === setup?.exchange_b) setLivePriceB(mid)
     }
 
     if (msg.type === 'funding_update') {
@@ -101,6 +114,8 @@ export default function Dashboard() {
     setIntervalHoursB(8)
     setLiveEntry(null)
     setLiveExit(null)
+    setLivePriceA(null)
+    setLivePriceB(null)
 
     setBackfilling(true)
     if (newSetup?.id) {
@@ -115,6 +130,27 @@ export default function Dashboard() {
     navigate('/login')
   }
 
+  /** Compute the nearest funding countdown string from timestamps. */
+  function fundingCountdown(): string | null {
+    const now = Math.floor(Date.now() / 1000)
+    const candidates: number[] = []
+    if (nextFundingA != null && nextFundingA > now) candidates.push(nextFundingA)
+    if (nextFundingB != null && nextFundingB > now) candidates.push(nextFundingB)
+    if (candidates.length === 0) return null
+    const nearest = Math.min(...candidates)
+    const diff = nearest - now
+    const h = Math.floor(diff / 3600)
+    const m = Math.floor((diff % 3600) / 60)
+    return `${h}h ${m}m`
+  }
+
+  /** Force re-render every 30s so countdown stays fresh. */
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick(v => v + 1), 30_000)
+    return () => clearInterval(id)
+  }, [])
+
   const spreadLabel = setup
     ? `${setup.coin} · ${setup.exchange_a} (${setup.action_a}) / ${setup.exchange_b} (${setup.action_b})`
     : ''
@@ -123,7 +159,7 @@ export default function Dashboard() {
     <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
 
       {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-5 flex items-center justify-between gap-4">
+      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-4">
 
         {/* Left: logo + status */}
         <div className="flex items-center gap-3 min-w-0">
@@ -131,13 +167,13 @@ export default function Dashboard() {
           <div className="flex items-center gap-1.5">
             <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${connected ? 'bg-green-500' : 'bg-amber-400 animate-pulse'}`} />
             <span className={`text-xs hidden sm:inline ${connected ? 'text-green-600' : 'text-amber-500'}`}>
-              {connected ? 'Live' : `Reconnecting… (attempt ${reconnectCount})`}
+              {connected ? t('dashboard.live') : t('dashboard.reconnecting', { count: reconnectCount })}
             </span>
           </div>
         </div>
 
-        {/* Center: navigation placeholder */}
-        <div />
+        {/* Center: navigation */}
+        <Navigation />
 
         {/* Right: user */}
         <div className="flex items-center gap-3 min-w-0">
@@ -146,7 +182,7 @@ export default function Dashboard() {
             onClick={handleLogout}
             className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
           >
-            Logout
+            {t('nav.logout')}
           </button>
         </div>
       </header>
@@ -155,21 +191,30 @@ export default function Dashboard() {
       <div className="flex flex-1 min-h-0">
 
         {/* Sidebar: Setup + Entry */}
-        <div
-          className="flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-hidden transition-all duration-200"
-          style={{ width: showPanel ? 288 : 0 }}
-        >
-          <div className="w-72 h-full overflow-y-auto p-3 space-y-3">
-            <SetupPanel onSetupChange={handleSetupChange} initialSetup={setup} />
-            <EntryPanel
-              setup={setup}
-              confirmedSpread={confirmedSpread}
-              onConfirmed={(spread) => setConfirmedSpread(spread)}
-              onReset={() => setConfirmedSpread(null)}
-
+        {showPanel && (
+          <>
+            {/* Mobile backdrop */}
+            <div
+              className="fixed inset-0 bg-black/50 z-10 sm:hidden"
+              onClick={() => setShowPanel(false)}
             />
-          </div>
-        </div>
+            <div
+              className="fixed inset-y-12 left-0 w-full z-20 sm:relative sm:inset-auto sm:w-72 sm:z-auto flex-shrink-0 bg-[#111111] border-r border-neutral-800 overflow-y-auto"
+            >
+              <div className="p-3 space-y-3">
+                <SetupPanel onSetupChange={handleSetupChange} initialSetup={prefillSetup ?? setup} />
+                <EntryPanel
+                  setup={setup}
+                  confirmedSpread={confirmedSpread}
+                  onConfirmed={(spread) => setConfirmedSpread(spread)}
+                  onReset={() => setConfirmedSpread(null)}
+                  currentPriceA={livePriceA ?? undefined}
+                  currentPriceB={livePriceB ?? undefined}
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Toggle strip */}
         <button
@@ -185,12 +230,12 @@ export default function Dashboard() {
           {!setup?.coin ? (
             <div className="h-full flex items-center justify-center">
               <div className="text-center">
-                <p className="text-neutral-500 font-medium mb-5">Select a pair to start</p>
+                <p className="text-neutral-500 font-medium mb-5">{t('dashboard.selectPair')}</p>
                 <div className="space-y-3 text-left">
                   {[
-                    'Enter a coin ticker (BTC, ETH…)',
-                    'Select exchanges and position types',
-                    'Click Start Monitoring',
+                    t('dashboard.step1'),
+                    t('dashboard.step2'),
+                    t('dashboard.step3'),
                   ].map((step, i) => (
                     <div key={i} className="flex items-center gap-3">
                       <span className="w-6 h-6 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-500 text-xs flex items-center justify-center flex-shrink-0">
@@ -203,11 +248,28 @@ export default function Dashboard() {
               </div>
             </div>
           ) : (
-            <div className="p-4 space-y-3">
+            <div className="p-2 sm:p-4 space-y-3">
               {backfilling && (
                 <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-lg text-xs text-neutral-400">
                   <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />
-                  Loading history…
+                  {t('dashboard.loadingHistory')}
+                </div>
+              )}
+              {/* Live spread badge */}
+              {liveEntry != null && (
+                <div className="flex items-center gap-4 px-3 py-2 bg-dark-800 border border-neutral-800 rounded-lg text-sm tabular-nums">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-neutral-500">{t('dashboard.spread')}:</span>
+                    <span className={liveEntry >= 0 ? 'text-green-400' : 'text-red-400'}>
+                      {liveEntry >= 0 ? '+' : ''}{liveEntry.toFixed(4)}%
+                    </span>
+                  </div>
+                  {fundingCountdown() && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-neutral-500">{t('dashboard.nextFunding')}:</span>
+                      <span className="text-neutral-300">{fundingCountdown()}</span>
+                    </div>
+                  )}
                 </div>
               )}
               <SpreadChart

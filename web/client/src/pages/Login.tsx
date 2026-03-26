@@ -1,5 +1,6 @@
 import { useState, FormEvent } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { setAuth } from '../lib/auth'
 
@@ -9,6 +10,7 @@ export default function Login() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const { t } = useTranslation()
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -16,7 +18,7 @@ export default function Login() {
     setLoading(true)
     try {
       const data = await api.login(username, password)
-      setAuth(data.token, data.username)
+      setAuth(data.token, data.user.username, data.user.role)
       navigate('/')
     } catch (err: any) {
       setError(err.message)
@@ -28,12 +30,12 @@ export default function Login() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-dark-900">
       <div className="w-full max-w-sm p-8 bg-dark-800 rounded-xl border border-neutral-800">
-        <h1 className="text-2xl font-bold text-white mb-2">Kreaker</h1>
-        <p className="text-neutral-500 text-sm mb-8">Spread Monitor</p>
+        <h1 className="text-2xl font-bold text-white mb-2">{t('auth.title')}</h1>
+        <p className="text-neutral-500 text-sm mb-8">{t('auth.subtitle')}</p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs text-neutral-400 mb-1">Username</label>
+            <label className="block text-xs text-neutral-400 mb-1">{t('auth.username')}</label>
             <input
               type="text"
               value={username}
@@ -44,7 +46,7 @@ export default function Login() {
             />
           </div>
           <div>
-            <label className="block text-xs text-neutral-400 mb-1">Site Password</label>
+            <label className="block text-xs text-neutral-400 mb-1">{t('auth.password')}</label>
             <input
               type="password"
               value={password}
@@ -62,13 +64,13 @@ export default function Login() {
             disabled={loading}
             className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium py-2 rounded-lg text-sm transition-colors"
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? t('auth.signingIn') : t('auth.loginBtn')}
           </button>
         </form>
 
         <p className="text-neutral-500 text-xs text-center mt-6">
-          No account?{' '}
-          <Link to="/register" className="text-blue-400 hover:text-blue-300">Register</Link>
+          {t('auth.noAccount')}{' '}
+          <Link to="/register" className="text-blue-400 hover:text-blue-300">{t('auth.register')}</Link>
         </p>
       </div>
     </div>

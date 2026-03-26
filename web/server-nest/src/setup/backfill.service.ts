@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SupabaseService } from '../config/supabase.service';
 import { ExchangesService } from '../exchanges/exchanges.service';
+import { WsGateway } from '../ws/ws.gateway';
 import { KlinePoint } from '../exchanges/exchange.interface';
 import { FIVE_DAYS_SEC, marketType, SetupRow } from './setup.types';
 
@@ -14,6 +15,7 @@ export class BackfillService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly exchangesService: ExchangesService,
+    private readonly wsGateway: WsGateway,
   ) {}
 
   /** Fire-and-forget backfill of spread history from exchange klines. */
@@ -61,6 +63,7 @@ export class BackfillService {
     }
 
     this.logger.log(`Backfilled ${rows.length} spread points for setup ${setup.id}`);
+    this.wsGateway.notifyUser(setup.user_id, { type: 'backfill_done', setupId: setup.id });
   }
 
   /** Compute spread rows by aligning klines from both exchanges. */

@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import WebSocket from 'ws';
+import * as WebSocket from 'ws';
 import {
   ExchangeAdapter,
   MarketType,
@@ -73,13 +73,13 @@ export class BinanceAdapter implements ExchangeAdapter, OnModuleInit {
           const msg = JSON.parse(data.toString());
           if (msg.b && msg.a) {
             const symbol = (msg.s as string).toLowerCase();
-            const update: PriceUpdate = { bid: parseFloat(msg.b), ask: parseFloat(msg.a) };
+            const update: PriceUpdate = { bid: Number(msg.b), ask: Number(msg.a) }; // TODO: migrate to string for Decimal precision
             conn.callbacks.get(symbol)?.forEach((cb) => cb(update));
           }
           if (msg.e === 'markPriceUpdate' && msg.s) {
             const sym = (msg.s as string).toLowerCase();
             conn.fundingCallbacks.get(sym)?.forEach((cb) =>
-              cb({ rate: parseFloat(msg.r), nextTime: Math.floor(msg.T / 1000) }),
+              cb({ rate: Number(msg.r), nextTime: Math.floor(msg.T / 1000) }), // TODO: migrate to string for Decimal precision
             );
           }
         } catch (e: unknown) {
@@ -192,7 +192,7 @@ export class BinanceAdapter implements ExchangeAdapter, OnModuleInit {
       this.logger.log(`getFundingHistory ${coin}: ${data.length} records`);
       return data.map((d, i, arr) => ({
         timestamp: Math.floor(d.fundingTime / 1000),
-        rate: parseFloat(d.fundingRate),
+        rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
         nextTime: arr[i + 1]
           ? Math.floor(arr[i + 1].fundingTime / 1000)
           : Math.floor(d.fundingTime / 1000) + 28800,
@@ -230,7 +230,7 @@ export class BinanceAdapter implements ExchangeAdapter, OnModuleInit {
       const results: KlinePoint[] = [];
       for (const data of pages) {
         if (!Array.isArray(data)) continue;
-        for (const c of data) results.push({ time: Math.floor(c[0] / 1000), close: parseFloat(c[4]) });
+        for (const c of data) results.push({ time: Math.floor(c[0] / 1000), close: Number(c[4]) });
       }
       this.logger.log(`getKlines ${coin} ${type}: ${results.length} candles`);
       return results.sort((a, b) => a.time - b.time);

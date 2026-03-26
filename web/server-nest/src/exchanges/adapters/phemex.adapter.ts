@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import WebSocket from 'ws';
+import * as WebSocket from 'ws';
 import {
   ExchangeAdapter,
   MarketType,
@@ -109,8 +109,8 @@ export class PhemexAdapter implements ExchangeAdapter, OnModuleInit {
     const sym = msg.symbol as string;
     const obp = msg.orderbook_p as Record<string, unknown[][]> | undefined;
     if (obp) {
-      const bestBid = parseFloat(obp.bids?.[0]?.[0] as string);
-      const bestAsk = parseFloat(obp.asks?.[0]?.[0] as string);
+      const bestBid = Number(obp.bids?.[0]?.[0]); // TODO: migrate to string for Decimal precision
+      const bestAsk = Number(obp.asks?.[0]?.[0]); // TODO: migrate to string for Decimal precision
       if (bestBid && bestAsk) {
         conn.callbacks.get(sym)?.forEach((cb) => cb({ bid: bestBid, ask: bestAsk }));
       }
@@ -138,7 +138,7 @@ export class PhemexAdapter implements ExchangeAdapter, OnModuleInit {
       const sym = row[symIdx] as string;
       const cbs = conn.fundingCallbacks.get(sym);
       if (!cbs?.size) continue;
-      const rate = parseFloat(row[rateIdx] as string);
+      const rate = Number(row[rateIdx]); // TODO: migrate to string for Decimal precision
       if (isNaN(rate)) continue;
       const cached = this.fundingInfoCache.get(sym);
       let nextTime: number;
@@ -270,7 +270,7 @@ export class PhemexAdapter implements ExchangeAdapter, OnModuleInit {
         .filter((d) => Math.floor(d.fundingTime / 1000) >= since)
         .map((d) => ({
           timestamp: Math.floor(d.fundingTime / 1000),
-          rate: parseFloat(String(d.fundingRate)),
+          rate: Number(d.fundingRate), // TODO: migrate to string for Decimal precision
           nextTime: Math.floor(d.fundingTime / 1000) + (d.intervalSeconds || DEFAULT_FUNDING_INTERVAL_SEC),
         }))
         .sort((a, b) => a.timestamp - b.timestamp);
@@ -307,7 +307,7 @@ export class PhemexAdapter implements ExchangeAdapter, OnModuleInit {
         const rows = (resp as Record<string, unknown> & { data?: { rows?: number[][] } })?.data?.rows;
         if (!Array.isArray(rows)) continue;
         for (const row of rows) {
-          results.push({ time: row[0], close: parseFloat(String(row[6])) });
+          results.push({ time: row[0], close: Number(row[6]) });
         }
       }
       this.logger.log(`getKlines ${coin}: ${results.length} candles`);
