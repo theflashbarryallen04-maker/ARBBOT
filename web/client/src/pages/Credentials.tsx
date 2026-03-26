@@ -4,10 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 import { useToast } from '../hooks/useToast'
-import AddCredentialModal from '../components/AddCredentialModal'
-import CredentialCard from '../components/CredentialCard'
+import AddCredentialModal, { type SavePayload } from '../components/AddCredentialModal'
+import ExchangeSection from '../components/ExchangeSection'
+import VerifyCredentialModal from '../components/VerifyCredentialModal'
 import KreackerLogo from '../components/KreackerLogo'
 import Navigation from '../components/Navigation'
+import { Button } from '../components/ui/Button'
+
+const EXCHANGES = [
+  'binance', 'bybit', 'phemex', 'okx', 'gate', 'mexc', 'bingx', 'bitget', 'kucoin',
+]
 
 interface Credential {
   id: number
@@ -25,49 +31,48 @@ export default function Credentials() {
 
   const [credentials, setCredentials] = useState<Credential[]>([])
   const [showAddModal, setShowAddModal] = useState(false)
+  const [addExchange, setAddExchange] = useState<string | undefined>()
   const [verifyId, setVerifyId] = useState<number | null>(null)
-  const [verifyPassword, setVerifyPassword] = useState('')
   const [verifying, setVerifying] = useState(false)
 
   useEffect(() => {
     api.listCredentials()
       .then(setCredentials)
-      .catch((e: any) => addToast(e?.message || 'Failed to load credentials'))
+      .catch((e: Error) => addToast(e?.message || 'Failed to load credentials'))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function handleSave(data: any) {
+  const grouped = EXCHANGES.map((ex) => ({
+    exchange: ex,
+    items: credentials.filter((c) => c.exchange.toLowerCase() === ex),
+  }))
+
+  function handleSave(data: SavePayload) {
     api.addCredential(data)
-      .then(cred => {
-        setCredentials(prev => [...prev, cred])
+      .then((cred: Credential) => {
+        setCredentials((prev) => [...prev, cred])
         setShowAddModal(false)
       })
-      .catch((e: any) => addToast(e?.message || 'Failed to save credential'))
+      .catch((e: Error) => addToast(e?.message || 'Failed to save credential'))
   }
 
-  function handleVerify(id: number) {
-    setVerifyId(id)
-    setVerifyPassword('')
-  }
-
-  function handleVerifySubmit() {
-    if (verifyId == null || !verifyPassword) return
+  function handleVerifySubmit(password: string) {
+    if (verifyId == null) return
     setVerifying(true)
-    api.verifyCredential(verifyId, verifyPassword)
+    api.verifyCredential(verifyId, password)
       .then(() => {
-        setCredentials(prev => prev.map(c => c.id === verifyId ? { ...c, verified: true } : c))
+        setCredentials((prev) => prev.map((c) => (c.id === verifyId ? { ...c, verified: true } : c)))
         addToast(t('credentials.verifiedSuccess'), 'credentials')
         setVerifyId(null)
-        setVerifyPassword('')
       })
-      .catch((e: any) => addToast(e?.message || t('credentials.verifyFailed'), 'credentials'))
+      .catch((e: Error) => addToast(e?.message || t('credentials.verifyFailed'), 'credentials'))
       .finally(() => setVerifying(false))
   }
 
   function handleDelete(id: number) {
     if (!confirm(t('credentials.deleteConfirm'))) return
     api.deleteCredential(id)
-      .then(() => setCredentials(prev => prev.filter(c => c.id !== id)))
-      .catch((e: any) => addToast(e?.message || 'Failed to delete credential', 'credentials'))
+      .then(() => setCredentials((prev) => prev.filter((c) => c.id !== id)))
+      .catch((e: Error) => addToast(e?.message || 'Failed to delete credential', 'credentials'))
   }
 
   function handleLogout() {
@@ -76,111 +81,69 @@ export default function Credentials() {
     navigate('/login')
   }
 
+  function openAddForExchange(ex: string) {
+    setAddExchange(ex)
+    setShowAddModal(true)
+  }
+
   return (
-    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden">
-
-      {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <KreackerLogo />
-        </div>
-
+    <div className="flex h-screen flex-col overflow-hidden bg-dark-900">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-neutral-800 px-3 sm:gap-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3"><KreackerLogo /></div>
         <Navigation />
-
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
-          <button
-            onClick={handleLogout}
-            className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
-          >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="hidden max-w-[120px] truncate text-xs text-neutral-600 sm:inline">{username}</span>
+          <button onClick={handleLogout} className="shrink-0 rounded border border-neutral-800 px-2 py-1 text-xs text-neutral-500 transition-colors hover:border-neutral-600 hover:text-white">
             {t('nav.logout')}
           </button>
         </div>
       </header>
-
-      {/* ── Body ───────────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto px-3 py-4 sm:p-6">
-
-          {/* Page title + action */}
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-xl font-semibold text-white">{t('credentials.title')}</h1>
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-            >
-              {t('credentials.add')}
-            </button>
+        <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
+          {/* Page header */}
+          <div className="mb-7 flex items-start justify-between">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-white/90">{t('credentials.vaultTitle')}</h1>
+              <p className="mt-1 text-[13px] text-white/30">{t('credentials.vaultDesc')}</p>
+            </div>
+            <Button size="sm" onClick={() => { setAddExchange(undefined); setShowAddModal(true) }}>
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M7 2v10M2 7h10" /></svg>
+              {t('credentials.newCredential')}
+            </Button>
           </div>
 
-          {/* Grid / empty state */}
-          {credentials.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24">
-              <p className="text-neutral-500 mb-4">{t('credentials.noCredentials')}</p>
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors"
-              >
-                {t('credentials.add')}
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {credentials.map(cred => (
-                <CredentialCard
-                  key={cred.id}
-                  credential={cred}
-                  onVerify={handleVerify}
-                  onDelete={handleDelete}
-                />
-              ))}
-            </div>
-          )}
+          {/* Exchange grid */}
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            {grouped.map(({ exchange, items }) => (
+              <ExchangeSection
+                key={exchange}
+                exchange={exchange}
+                items={items}
+                onVerify={setVerifyId}
+                onDelete={handleDelete}
+                onAdd={() => openAddForExchange(exchange)}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* ── Add Modal ──────────────────────────────────────── */}
+      {/* Add modal */}
       {showAddModal && (
         <AddCredentialModal
           onClose={() => setShowAddModal(false)}
           onSave={handleSave}
+          defaultExchange={addExchange}
         />
       )}
 
-      {/* ── Verify Modal ─────────────────────────────────── */}
+      {/* Verify modal */}
       {verifyId != null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-full max-w-sm bg-dark-800 border border-neutral-800 rounded-xl p-6 shadow-xl">
-            <h3 className="text-sm font-semibold text-white mb-3">{t('credentials.verifyTitle')}</h3>
-            <p className="text-neutral-400 text-xs mb-4">{t('credentials.verifyHint')}</p>
-            <input
-              type="password"
-              value={verifyPassword}
-              onChange={e => setVerifyPassword(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleVerifySubmit() }}
-              placeholder={t('credentials.password')}
-              className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500 mb-4"
-              autoFocus
-            />
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => { setVerifyId(null); setVerifyPassword('') }}
-                className="px-3 py-1.5 rounded text-sm text-neutral-400 border border-neutral-700 hover:border-neutral-500 hover:text-neutral-200 transition-colors"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleVerifySubmit}
-                disabled={verifying || !verifyPassword}
-                className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {verifying ? t('credentials.verifying') : t('credentials.verify')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <VerifyCredentialModal
+          onClose={() => setVerifyId(null)}
+          onSubmit={handleVerifySubmit}
+          loading={verifying}
+        />
       )}
     </div>
   )

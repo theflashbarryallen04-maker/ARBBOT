@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
+import { ExchangeDot } from './ui'
 import type { RadarFiltersState } from '../pages/Radar'
 
-const EXCHANGES = ['binance', 'bybit', 'okx', 'gate', 'mexc', 'phemex', 'bingx', 'bitget', 'kucoin']
+const EXCHANGES = ['binance', 'bybit', 'phemex', 'okx', 'bitget', 'gate', 'mexc', 'kucoin', 'bingx']
 
 interface Props {
   filters: RadarFiltersState
@@ -20,70 +21,105 @@ export default function RadarFilters({ filters, onChange }: Props) {
   }
 
   return (
-    <div className="bg-[#141414] border border-neutral-800 rounded-xl px-3 sm:px-4 py-3 space-y-3">
+    <div className="rounded-xl border border-border-subtle bg-dark-700 relative overflow-hidden">
+      {/* Top gradient line */}
+      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-border-medium to-transparent" />
 
-      {/* Exchanges row */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-        <span className="text-xs text-neutral-500 sm:w-20 flex-shrink-0">{t('radar.exchanges')}</span>
-        <div className="flex flex-wrap gap-x-3 gap-y-2">
-        {EXCHANGES.map(ex => (
-          <label key={ex} className="flex items-center gap-1 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={filters.exchanges.includes(ex)}
-              onChange={() => toggleExchange(ex)}
-              className="w-3 h-3 rounded border-neutral-700 bg-neutral-900 text-blue-500 focus:ring-0 focus:ring-offset-0 accent-blue-500"
-            />
-            <span className={`text-xs ${filters.exchanges.includes(ex) ? 'text-neutral-300' : 'text-neutral-600'}`}>
-              {ex}
-            </span>
-          </label>
-        ))}
+      <div className="px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-end gap-4 lg:gap-5 flex-wrap">
+
+        {/* Exchanges */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30">
+            {t('radar.exchanges')}
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {EXCHANGES.map(ex => {
+              const active = filters.exchanges.includes(ex)
+              return (
+                <button
+                  key={ex}
+                  onClick={() => toggleExchange(ex)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-all ${
+                    active
+                      ? 'border-gold bg-gold-dim text-gold'
+                      : 'border-border-subtle text-white/30 hover:border-border-medium hover:text-white/50'
+                  }`}
+                >
+                  {active && <span className="text-[10px]">&#10003;</span>}
+                  <ExchangeDot exchange={ex} showLabel={false} />
+                  <span className="capitalize">{ex}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
-      </div>
 
-      {/* Numeric filters + selects row */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 flex-wrap">
+        {/* Separator */}
+        <div className="hidden lg:block w-px h-8 bg-border-subtle flex-shrink-0" />
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">{t('radar.minSpread')}</span>
+        {/* Min Spread */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30">
+            {t('radar.minSpread')}
+          </span>
           <input
-            type="number" step="0.01" min={0}
+            type="number"
+            step="0.01"
+            min={0}
             value={filters.minSpread}
             onChange={e => onChange({ ...filters, minSpread: parseFloat(e.target.value) || 0 })}
-            className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            placeholder="0.00"
+            className="w-20 rounded-lg border border-border-subtle bg-dark-500 px-2.5 py-1.5 font-mono text-xs text-white focus:border-gold/50 focus:outline-none focus:ring-1 focus:ring-gold/30 transition-colors placeholder:text-white/20"
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">{t('radar.maxSpread')}</span>
+        {/* Max Spread */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30">
+            {t('radar.maxSpread')}
+          </span>
           <input
-            type="number" step="0.01" min={0}
+            type="number"
+            step="0.01"
+            min={0}
             value={filters.maxSpread}
             onChange={e => onChange({ ...filters, maxSpread: parseFloat(e.target.value) || 100 })}
-            className="w-full sm:w-20 bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            placeholder="any"
+            className="w-20 rounded-lg border border-border-subtle bg-dark-500 px-2.5 py-1.5 font-mono text-xs text-white focus:border-gold/50 focus:outline-none focus:ring-1 focus:ring-gold/30 transition-colors placeholder:text-white/20"
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">{t('radar.interval')}</span>
+        {/* Separator */}
+        <div className="hidden lg:block w-px h-8 bg-border-subtle flex-shrink-0" />
+
+        {/* Interval */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30">
+            {t('radar.interval')}
+          </span>
           <select
             value={filters.interval}
             onChange={e => onChange({ ...filters, interval: e.target.value as RadarFiltersState['interval'] })}
-            className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="rounded-lg border border-border-subtle bg-dark-500 px-2.5 py-1.5 font-mono text-xs text-white focus:border-gold/50 focus:outline-none focus:ring-1 focus:ring-gold/30 transition-colors cursor-pointer"
           >
-            <option value="all">{t('common.all')}</option>
+            <option value="all">All</option>
             <option value="4h">4h</option>
             <option value="8h">8h</option>
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-500">{t('radar.sortBy')}</span>
+        {/* Separator */}
+        <div className="hidden lg:block w-px h-8 bg-border-subtle flex-shrink-0" />
+
+        {/* Sort */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-white/30">
+            {t('radar.sortBy')}
+          </span>
           <select
             value={filters.sortBy}
             onChange={e => onChange({ ...filters, sortBy: e.target.value as RadarFiltersState['sortBy'] })}
-            className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
+            className="rounded-lg border border-border-subtle bg-dark-500 px-2.5 py-1.5 font-mono text-xs text-white focus:border-gold/50 focus:outline-none focus:ring-1 focus:ring-gold/30 transition-colors cursor-pointer"
           >
             <option value="spread">{t('radar.spread')}</option>
             <option value="apr">{t('radar.apr')}</option>

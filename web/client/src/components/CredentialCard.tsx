@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Badge } from './ui/Badge'
 
 interface Credential {
   id: number
@@ -23,39 +24,44 @@ export default function CredentialCard({ credential, onVerify, onDelete }: Props
   })
 
   return (
-    <div className="bg-dark-800 border border-neutral-800 rounded-xl p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span
-            className={`w-2 h-2 rounded-full flex-shrink-0 ${
-              credential.verified ? 'bg-green-500' : 'bg-neutral-600'
-            }`}
-          />
-          <span className="text-white font-medium text-sm capitalize">
-            {credential.exchange}
-          </span>
+    <div className="flex items-center gap-3.5 rounded-[10px] border border-border-subtle bg-dark-700 px-4 py-3.5 transition-all hover:border-border-medium hover:bg-dark-600">
+      {/* Info */}
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-semibold text-white/90">{credential.label}</div>
+        <div className="mt-0.5 font-mono text-[11px] text-white/30">
+          Created {displayDate}
         </div>
-        <span className="text-neutral-500 text-xs">{displayDate}</span>
       </div>
 
-      <p className="text-neutral-400 text-xs mb-4">
-        {t('credentials.label')}: <span className="text-neutral-300">{credential.label}</span>
-      </p>
+      {/* Status badge */}
+      <Badge variant={credential.verified ? 'success' : 'warning'} className="shrink-0">
+        <span
+          className={`mr-1 inline-block h-[5px] w-[5px] rounded-full ${
+            credential.verified ? 'bg-accent-green' : 'bg-amber-400'
+          }`}
+        />
+        {credential.verified ? t('credentials.connected') : t('credentials.notVerified')}
+      </Badge>
 
-      <div className="flex items-center gap-2">
-        {!credential.verified && (
-          <button
-            onClick={() => onVerify(credential.id)}
-            className="px-3 py-1.5 rounded text-sm text-blue-400 border border-blue-500/30 hover:border-blue-500 hover:bg-blue-500/10 transition-colors"
-          >
-            {t('credentials.verify')}
-          </button>
-        )}
+      {/* Actions */}
+      <div className="flex shrink-0 items-center gap-0.5">
+        <button
+          onClick={() => onVerify(credential.id)}
+          title={t('credentials.verify')}
+          className="flex h-[30px] w-[30px] items-center justify-center rounded-md text-white/30 transition-colors hover:bg-dark-800 hover:text-white/70"
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <path d="M3.5 7l2.5 2.5 4.5-5" />
+          </svg>
+        </button>
         <button
           onClick={() => onDelete(credential.id)}
-          className="px-3 py-1.5 rounded text-sm text-red-400 border border-red-500/30 hover:border-red-500 hover:bg-red-500/10 transition-colors"
+          title={t('credentials.delete')}
+          className="flex h-[30px] w-[30px] items-center justify-center rounded-md text-white/30 transition-colors hover:bg-accent-red/10 hover:text-accent-red"
         >
-          {t('credentials.delete')}
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <path d="M2.5 4h9M5 4V2.5h4V4M3.5 4v7.5a1 1 0 001 1h5a1 1 0 001-1V4" />
+          </svg>
         </button>
       </div>
     </div>

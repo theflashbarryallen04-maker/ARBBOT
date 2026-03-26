@@ -183,7 +183,11 @@
     "noPairs": "No pairs found matching your filters.",
     "autoRefresh": "Auto-refresh: 30s",
     "refresh": "Refresh:",
-    "lastUpdated": "Last updated:"
+    "lastUpdated": "Last updated:",
+    "statTotalPairs": "Total Pairs Scanned",
+    "statProfitable": "Profitable Pairs",
+    "statBestSpread": "Best Spread",
+    "statBestApr": "Best APR"
   },
   "watchlist": {
     "empty": "Your watchlist is empty",

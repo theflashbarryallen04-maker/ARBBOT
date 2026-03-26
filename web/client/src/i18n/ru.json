@@ -183,7 +183,11 @@
     "noPairs": "Пары не найдены по заданным фильтрам.",
     "autoRefresh": "Автообновление: 30с",
     "refresh": "Обновление:",
-    "lastUpdated": "Обновлено:"
+    "lastUpdated": "Обновлено:",
+    "statTotalPairs": "Всего пар",
+    "statProfitable": "Прибыльные пары",
+    "statBestSpread": "Лучший спред",
+    "statBestApr": "Лучший APR"
   },
   "watchlist": {
     "empty": "Список избранного пуст",

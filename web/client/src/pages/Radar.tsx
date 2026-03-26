@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import RadarFilters from '../components/RadarFilters'
 import RadarTable from '../components/RadarTable'
+import RadarStats from '../components/RadarStats'
 import KreackerLogo from '../components/KreackerLogo'
 import Navigation from '../components/Navigation'
-import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
 
@@ -40,6 +41,8 @@ const DEFAULT_FILTERS: RadarFiltersState = {
   sortBy: 'spread',
 }
 
+const REFRESH_OPTIONS = [1, 2, 5, 10] as const
+
 export default function Radar() {
   const navigate = useNavigate()
   const username = getUsername()
@@ -67,19 +70,14 @@ export default function Radar() {
       setPairs(data)
       setLastRefresh(Date.now())
     } catch {
-      // silently ignore — radar API may not be available yet
+      // radar API may not be available yet
     } finally {
       setLoading(false)
     }
   }, [])
 
-  // Initial load
   useEffect(() => { loadPairs() }, [loadPairs])
-
-  // Re-fetch when filters change
   useEffect(() => { loadPairs() }, [filters, loadPairs])
-
-  // Auto-refresh at selected interval
   useEffect(() => {
     const id = setInterval(loadPairs, refreshInterval * 1000)
     return () => clearInterval(id)
@@ -94,8 +92,8 @@ export default function Radar() {
           action_a: pair.fundingA > pair.fundingB ? 'short' : 'long',
           exchange_b: pair.exchangeB,
           action_b: pair.fundingA > pair.fundingB ? 'long' : 'short',
-        }
-      }
+        },
+      },
     })
   }
 
@@ -106,74 +104,76 @@ export default function Radar() {
   }
 
   return (
-    <div className="h-screen bg-dark-900 flex flex-col overflow-hidden max-w-full">
-
-      {/* ── Header ─────────────────────────────────────────── */}
-      <header className="h-12 flex-shrink-0 border-b border-neutral-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
-
-        {/* Left: logo */}
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="flex h-screen max-w-full flex-col overflow-hidden bg-dark-900">
+      {/* Header */}
+      <header className="flex h-12 flex-shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 sm:gap-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
           <KreackerLogo />
         </div>
-
-        {/* Center: navigation */}
         <Navigation />
-
-        {/* Right: user */}
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="text-neutral-600 text-xs truncate hidden sm:inline max-w-[120px]">{username}</span>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="hidden max-w-[120px] truncate text-xs text-white/30 sm:inline">{username}</span>
           <button
             onClick={handleLogout}
-            className="text-xs text-neutral-500 hover:text-white transition-colors px-2 py-1 rounded border border-neutral-800 hover:border-neutral-600 flex-shrink-0"
+            className="flex-shrink-0 rounded border border-border-subtle px-2 py-1 text-xs text-white/40 transition-colors hover:border-border-medium hover:text-white"
           >
             {t('nav.logout')}
           </button>
         </div>
       </header>
 
-      {/* ── Body ───────────────────────────────────────────── */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="p-3 sm:p-4 space-y-3 overflow-hidden">
-          {/* Title + interval selector */}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold text-white">{t('radar.title')}</h1>
+      {/* Body */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="space-y-4 p-4 sm:p-6">
+          {/* Page title row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-4">
+              <h1 className="text-xl font-bold tracking-tight text-white">
+                <span className="text-gold">R</span>adar Scanner
+              </h1>
+              {/* Interval selector */}
+              <div className="flex gap-0.5 rounded-lg border border-border-subtle bg-dark-500 p-0.5">
+                {REFRESH_OPTIONS.map(s => (
+                  <button
+                    key={s}
+                    onClick={() => setRefreshInterval(s)}
+                    className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold transition-all ${
+                      refreshInterval === s
+                        ? 'bg-gold-dim text-gold'
+                        : 'text-white/30 hover:text-white/50'
+                    }`}
+                  >
+                    {s}s
+                  </button>
+                ))}
+              </div>
               {loading && (
-                <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />
+                <span className="h-3 w-3 flex-shrink-0 animate-spin rounded-full border-2 border-white/10 border-t-gold" />
               )}
             </div>
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-neutral-600 mr-1">{t('radar.refresh')}</span>
-              {[1, 2, 5, 10].map(s => (
-                <button
-                  key={s}
-                  onClick={() => setRefreshInterval(s)}
-                  className={`px-2 py-0.5 rounded text-xs transition-colors ${
-                    refreshInterval === s
-                      ? 'bg-neutral-700 text-white'
-                      : 'text-neutral-500 hover:text-neutral-300'
-                  }`}
-                >
-                  {s}s
-                </button>
-              ))}
-            </div>
+
+            {/* Last updated */}
+            {lastRefresh > 0 && (
+              <div className="flex items-center gap-1.5 font-mono text-[11px] text-white/30">
+                <span className="h-1.5 w-1.5 animate-pulse-dot rounded-full bg-accent-green" />
+                {t('radar.lastUpdated')} {new Date(lastRefresh).toLocaleTimeString()}
+              </div>
+            )}
           </div>
 
+          {/* Quick Stats */}
+          <RadarStats pairs={pairs} loading={loading} />
+
+          {/* Filters */}
           <RadarFilters filters={filters} onChange={setFilters} />
+
+          {/* Table */}
           <RadarTable pairs={pairs} onSelect={handleSelect} />
 
+          {/* Empty state */}
           {pairs.length === 0 && !loading && (
-            <div className="text-center py-12">
-              <p className="text-neutral-500 text-sm">{t('radar.noPairs')}</p>
-            </div>
-          )}
-
-          {lastRefresh > 0 && (
-            <div className="text-right">
-              <span className="text-xs text-neutral-700">
-                {t('radar.lastUpdated')} {new Date(lastRefresh).toLocaleTimeString()}
-              </span>
+            <div className="py-12 text-center">
+              <p className="text-sm text-white/30">{t('radar.noPairs')}</p>
             </div>
           )}
         </div>
