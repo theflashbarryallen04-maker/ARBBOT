@@ -35,6 +35,8 @@ export default function Dashboard() {
   const [intervalHoursB, setIntervalHoursB] = useState(8)
   const [liveEntry, setLiveEntry] = useState<number | null>(null)
   const [liveExit, setLiveExit] = useState<number | null>(null)
+  const [livePriceA, setLivePriceA] = useState<number | null>(null)
+  const [livePriceB, setLivePriceB] = useState<number | null>(null)
 
   const [showPanel, setShowPanel] = useState(window.innerWidth >= 640)
   const [backfilling, setBackfilling] = useState(false)
@@ -54,6 +56,12 @@ export default function Dashboard() {
         setEntryHistory(prev => [...prev.slice(-5000), { time: now, value: msg.entrySpread }])
         setExitHistory(prev => [...prev.slice(-5000), { time: now, value: msg.exitSpread }])
       }
+    }
+
+    if (msg.type === 'price_update') {
+      const mid = (msg.bid + msg.ask) / 2
+      if (msg.exchange === setup?.exchange_a) setLivePriceA(mid)
+      if (msg.exchange === setup?.exchange_b) setLivePriceB(mid)
     }
 
     if (msg.type === 'funding_update') {
@@ -106,6 +114,8 @@ export default function Dashboard() {
     setIntervalHoursB(8)
     setLiveEntry(null)
     setLiveExit(null)
+    setLivePriceA(null)
+    setLivePriceB(null)
 
     setBackfilling(true)
     if (newSetup?.id) {
@@ -119,6 +129,27 @@ export default function Dashboard() {
     clearAuth()
     navigate('/login')
   }
+
+  /** Compute the nearest funding countdown string from timestamps. */
+  function fundingCountdown(): string | null {
+    const now = Math.floor(Date.now() / 1000)
+    const candidates: number[] = []
+    if (nextFundingA != null && nextFundingA > now) candidates.push(nextFundingA)
+    if (nextFundingB != null && nextFundingB > now) candidates.push(nextFundingB)
+    if (candidates.length === 0) return null
+    const nearest = Math.min(...candidates)
+    const diff = nearest - now
+    const h = Math.floor(diff / 3600)
+    const m = Math.floor((diff % 3600) / 60)
+    return `${h}h ${m}m`
+  }
+
+  /** Force re-render every 30s so countdown stays fresh. */
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick(v => v + 1), 30_000)
+    return () => clearInterval(id)
+  }, [])
 
   const spreadLabel = setup
     ? `${setup.coin} · ${setup.exchange_a} (${setup.action_a}) / ${setup.exchange_b} (${setup.action_b})`
@@ -177,6 +208,8 @@ export default function Dashboard() {
                   confirmedSpread={confirmedSpread}
                   onConfirmed={(spread) => setConfirmedSpread(spread)}
                   onReset={() => setConfirmedSpread(null)}
+                  currentPriceA={livePriceA ?? undefined}
+                  currentPriceB={livePriceB ?? undefined}
                 />
               </div>
             </div>
@@ -220,6 +253,23 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-lg text-xs text-neutral-400">
                   <span className="w-3 h-3 rounded-full border-2 border-neutral-600 border-t-blue-400 animate-spin flex-shrink-0" />
                   {t('dashboard.loadingHistory')}
+                </div>
+              )}
+              {/* Live spread badge */}
+              {liveEntry != null && (
+                <div className="flex items-center gap-4 px-3 py-2 bg-dark-800 border border-neutral-800 rounded-lg text-sm tabular-nums">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-neutral-500">{t('dashboard.spread')}:</span>
+                    <span className={liveEntry >= 0 ? 'text-green-400' : 'text-red-400'}>
+                      {liveEntry >= 0 ? '+' : ''}{liveEntry.toFixed(4)}%
+                    </span>
+                  </div>
+                  {fundingCountdown() && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-neutral-500">{t('dashboard.nextFunding')}:</span>
+                      <span className="text-neutral-300">{fundingCountdown()}</span>
+                    </div>
+                  )}
                 </div>
               )}
               <SpreadChart

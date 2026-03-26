@@ -25,6 +25,8 @@ interface CcxtConstructor {
 export class TradingService implements OnModuleInit {
   private readonly logger = new Logger(TradingService.name);
   private readonly runningEngines = new Map<string, ArbitrageEngine>();
+  /** Maps botId to BotConfig for duplicate-pair detection among running bots. */
+  private readonly runningBotConfigs = new Map<string, BotConfig>();
   /** Maps botId to userId for WS notifications from background engine. */
   private readonly botOwners = new Map<string, string>();
 
@@ -102,6 +104,20 @@ export class TradingService implements OnModuleInit {
       throw new BadRequestException('Bot is already running');
     }
 
+    // Prevent two bots from running on the same pair (coin + exchanges)
+    const alreadyRunning = [...this.runningBotConfigs.entries()].some(
+      ([id, cfg]) =>
+        id !== botId &&
+        cfg.coin === bot.config.coin &&
+        cfg.longExchange === bot.config.longExchange &&
+        cfg.shortExchange === bot.config.shortExchange,
+    );
+    if (alreadyRunning) {
+      throw new BadRequestException(
+        `Another bot is already running on ${bot.config.coin} (${bot.config.longExchange}/${bot.config.shortExchange})`,
+      );
+    }
+
     const config = bot.config;
     const ccxt = await import('ccxt');
 
@@ -131,6 +147,7 @@ export class TradingService implements OnModuleInit {
     );
 
     this.runningEngines.set(botId, engine);
+    this.runningBotConfigs.set(botId, config);
     this.botOwners.set(botId, userId);
     await this.updateStatus(botId, BotStatus.RUNNING);
     this.emitBotUpdate(userId, botId, { status: BotStatus.RUNNING });
@@ -141,6 +158,7 @@ export class TradingService implements OnModuleInit {
       this.logger.error(`Engine ${botId} crashed: ${msg}`);
       await this.updateStatus(botId, BotStatus.ERROR, msg);
       this.runningEngines.delete(botId);
+      this.runningBotConfigs.delete(botId);
       this.emitBotUpdate(userId, botId, { status: BotStatus.ERROR });
       this.emitErrorEvent(userId, 'trading-engine', msg);
     });
@@ -157,6 +175,7 @@ export class TradingService implements OnModuleInit {
 
     await engine.stop();
     this.runningEngines.delete(botId);
+    this.runningBotConfigs.delete(botId);
     await this.updateStatus(botId, BotStatus.STOPPED);
     this.emitBotUpdate(userId, botId, { status: BotStatus.STOPPED });
     this.botOwners.delete(botId);

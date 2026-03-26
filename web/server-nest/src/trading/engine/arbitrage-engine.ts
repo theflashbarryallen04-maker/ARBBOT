@@ -226,6 +226,12 @@ export class ArbitrageEngine {
       return;
     }
 
+    // TODO: Before executing, check time until next funding period.
+    // If less than MIN_MINUTES_BEFORE_FUNDING (10 min), skip entry to avoid
+    // paying fees without collecting funding. Requires adding fetchFundingRate
+    // to CcxtExchange interface and passing fundingTimestamp here.
+    // See: constants.ts MIN_MINUTES_BEFORE_FUNDING
+
     this.executing = true;
     try {
       await this.log('info', `Spread: ${spread.toFixed(4)}% (target: ${this.config.targetSpread}%)`);

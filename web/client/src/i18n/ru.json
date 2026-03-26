@@ -7,7 +7,8 @@
     "credentials": "Ключи",
     "watchlist": "Избранное",
     "admin": "Админ",
-    "logout": "Выйти"
+    "logout": "Выйти",
+    "menu": "Меню"
   },
   "auth": {
     "title": "Kreaker",
@@ -44,7 +45,8 @@
     "step3": "Нажмите «Начать мониторинг»",
     "live": "Онлайн",
     "reconnecting": "Переподключение… (попытка {{count}})",
-    "loadingHistory": "Загрузка истории…"
+    "loadingHistory": "Загрузка истории…",
+    "nextFunding": "След. фандинг"
   },
   "credentials": {
     "title": "API ключи",
@@ -62,7 +64,12 @@
     "verified": "Проверено",
     "notVerified": "Не проверено",
     "deleteConfirm": "Удалить эти ключи? Это действие нельзя отменить.",
-    "noCredentials": "API ключи пока не добавлены"
+    "noCredentials": "API ключи пока не добавлены",
+    "verifyTitle": "Проверка ключей",
+    "verifyHint": "Введите пароль аккаунта для проверки API-ключей.",
+    "verifying": "Проверка...",
+    "verifiedSuccess": "Ключи проверены",
+    "verifyFailed": "Проверка не удалась"
   },
   "trading": {
     "title": "Торговля",
@@ -102,7 +109,12 @@
     "startBot": "Запуск бота",
     "startPasswordHint": "Введите пароль для расшифровки API-ключей и запуска бота.",
     "passwordPlaceholder": "Пароль",
-    "starting": "Запуск..."
+    "starting": "Запуск...",
+    "modeTooltip": "Open — только открытие. Close — только закрытие. Dual — автоматически открыть и закрыть.",
+    "chunkSizeTooltip": "Размер одного чанка (USDT)",
+    "totalSizeTooltip": "Общий объём позиции (USDT)",
+    "entrySpreadTooltip": "Минимальный спред для входа (%)",
+    "leverageTooltip": "Кредитное плечо (1-20x)"
   },
   "monitoring": {
     "title": "Мониторинг",
@@ -143,7 +155,8 @@
     "unlocking": "Разблокировка...",
     "selectBot": "Выберите бота",
     "noBot": "— нет бота —",
-    "lockedHint": "Введите пароль хранилища для просмотра балансов и позиций"
+    "lockedHint": "Введите пароль хранилища для просмотра балансов и позиций",
+    "wrongPassword": "Неверный пароль хранилища"
   },
   "radar": {
     "title": "Радар пар",
@@ -207,7 +220,8 @@
     "shownAsDashedLine": "Отображается пунктирной линией на графике",
     "confirming": "Подтверждение\u2026",
     "confirmEntry": "Подтвердить вход",
-    "resetEntry": "Сбросить вход"
+    "resetEntry": "Сбросить вход",
+    "current": "Текущая"
   },
   "spreadChart": {
     "entry": "Вход",

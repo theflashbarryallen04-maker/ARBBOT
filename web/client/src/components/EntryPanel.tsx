@@ -25,10 +25,12 @@ interface Props {
   onConfirmed: (spread: number) => void
   onReset: () => void
   confirmedSpread: number | null
+  currentPriceA?: number
+  currentPriceB?: number
 }
 
 
-export default function EntryPanel({ setup, onConfirmed, onReset, confirmedSpread }: Props) {
+export default function EntryPanel({ setup, onConfirmed, onReset, confirmedSpread, currentPriceA, currentPriceB }: Props) {
   const { t } = useTranslation()
   const { addToast } = useToast()
   const [priceA, setPriceA] = useState('')
@@ -85,15 +87,27 @@ export default function EntryPanel({ setup, onConfirmed, onReset, confirmedSprea
             {setup.exchange_a} · {setup.action_a}
           </span>
         </div>
-        <input
-          type="number"
-          value={priceA}
-          onChange={e => setPriceA(e.target.value)}
-          step="any"
-          min="0"
-          className={inputClass}
-          placeholder="0.00"
-        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="number"
+            value={priceA}
+            onChange={e => setPriceA(e.target.value)}
+            step="any"
+            min="0"
+            className={inputClass}
+            placeholder="0.00"
+          />
+          {currentPriceA != null && (
+            <button
+              type="button"
+              onClick={() => setPriceA(String(currentPriceA))}
+              className="flex-shrink-0 px-2 py-2 text-[10px] text-blue-400 border border-blue-500/30 hover:border-blue-500 hover:bg-blue-500/10 rounded-lg transition-colors"
+              title={`${currentPriceA}`}
+            >
+              {t('entry.current')}
+            </button>
+          )}
+        </div>
         {priceA && !(pA > 0) && <p className="text-red-400 text-xs">{t('entry.enterValidPrice')}</p>}
       </div>
 
@@ -105,15 +119,27 @@ export default function EntryPanel({ setup, onConfirmed, onReset, confirmedSprea
             {setup.exchange_b} · {setup.action_b}
           </span>
         </div>
-        <input
-          type="number"
-          value={priceB}
-          onChange={e => setPriceB(e.target.value)}
-          step="any"
-          min="0"
-          className={inputClass}
-          placeholder="0.00"
-        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="number"
+            value={priceB}
+            onChange={e => setPriceB(e.target.value)}
+            step="any"
+            min="0"
+            className={inputClass}
+            placeholder="0.00"
+          />
+          {currentPriceB != null && (
+            <button
+              type="button"
+              onClick={() => setPriceB(String(currentPriceB))}
+              className="flex-shrink-0 px-2 py-2 text-[10px] text-blue-400 border border-blue-500/30 hover:border-blue-500 hover:bg-blue-500/10 rounded-lg transition-colors"
+              title={`${currentPriceB}`}
+            >
+              {t('entry.current')}
+            </button>
+          )}
+        </div>
         {priceB && !(pB > 0) && <p className="text-red-400 text-xs">{t('entry.enterValidPrice')}</p>}
       </div>
 

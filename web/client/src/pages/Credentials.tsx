@@ -25,6 +25,9 @@ export default function Credentials() {
 
   const [credentials, setCredentials] = useState<Credential[]>([])
   const [showAddModal, setShowAddModal] = useState(false)
+  const [verifyId, setVerifyId] = useState<number | null>(null)
+  const [verifyPassword, setVerifyPassword] = useState('')
+  const [verifying, setVerifying] = useState(false)
 
   useEffect(() => {
     api.listCredentials()
@@ -42,14 +45,22 @@ export default function Credentials() {
   }
 
   function handleVerify(id: number) {
-    const pwd = prompt('Enter your account password to verify:')
-    if (!pwd) return
-    api.verifyCredential(id, pwd)
+    setVerifyId(id)
+    setVerifyPassword('')
+  }
+
+  function handleVerifySubmit() {
+    if (verifyId == null || !verifyPassword) return
+    setVerifying(true)
+    api.verifyCredential(verifyId, verifyPassword)
       .then(() => {
-        setCredentials(prev => prev.map(c => c.id === id ? { ...c, verified: true } : c))
-        addToast('Credential verified', 'credentials')
+        setCredentials(prev => prev.map(c => c.id === verifyId ? { ...c, verified: true } : c))
+        addToast(t('credentials.verifiedSuccess'), 'credentials')
+        setVerifyId(null)
+        setVerifyPassword('')
       })
-      .catch((e: any) => addToast(e?.message || 'Verification failed', 'credentials'))
+      .catch((e: any) => addToast(e?.message || t('credentials.verifyFailed'), 'credentials'))
+      .finally(() => setVerifying(false))
   }
 
   function handleDelete(id: number) {
@@ -134,6 +145,42 @@ export default function Credentials() {
           onClose={() => setShowAddModal(false)}
           onSave={handleSave}
         />
+      )}
+
+      {/* ── Verify Modal ─────────────────────────────────── */}
+      {verifyId != null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-full max-w-sm bg-dark-800 border border-neutral-800 rounded-xl p-6 shadow-xl">
+            <h3 className="text-sm font-semibold text-white mb-3">{t('credentials.verifyTitle')}</h3>
+            <p className="text-neutral-400 text-xs mb-4">{t('credentials.verifyHint')}</p>
+            <input
+              type="password"
+              value={verifyPassword}
+              onChange={e => setVerifyPassword(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') handleVerifySubmit() }}
+              placeholder={t('credentials.password')}
+              className="w-full bg-neutral-900 border border-neutral-700 rounded-lg px-3 py-2 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500 mb-4"
+              autoFocus
+            />
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => { setVerifyId(null); setVerifyPassword('') }}
+                className="px-3 py-1.5 rounded text-sm text-neutral-400 border border-neutral-700 hover:border-neutral-500 hover:text-neutral-200 transition-colors"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleVerifySubmit}
+                disabled={verifying || !verifyPassword}
+                className="px-3 py-1.5 rounded text-sm text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                {verifying ? t('credentials.verifying') : t('credentials.verify')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

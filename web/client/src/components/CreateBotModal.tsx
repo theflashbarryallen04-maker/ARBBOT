@@ -132,7 +132,7 @@ export default function CreateBotModal({ onClose, onCreate }: Props) {
             </div>
           </div>
 
-          <div>
+          <div title={t('trading.modeTooltip')}>
             <label className={labelCls}>{t('trading.mode')}</label>
             <select value={mode} onChange={e => setMode(e.target.value)} className={selectCls}>
               {MODES.map(m => <option key={m} value={m}>{m}</option>)}
@@ -140,22 +140,22 @@ export default function CreateBotModal({ onClose, onCreate }: Props) {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div title={t('trading.leverageTooltip')}>
               <label className={labelCls}>{t('trading.leverage')}</label>
               <input type="number" min={1} max={20} value={leverage} onChange={e => setLeverage(Number(e.target.value))} className={inputCls} required />
             </div>
-            <div>
+            <div title={t('trading.chunkSizeTooltip')}>
               <label className={labelCls}>{t('trading.chunkSize')}</label>
               <input type="number" min={1} value={chunkSize} onChange={e => setChunkSize(Number(e.target.value))} className={inputCls} required />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div title={t('trading.totalSizeTooltip')}>
               <label className={labelCls}>{t('trading.totalSize')}</label>
               <input type="number" min={1} value={totalSize} onChange={e => setTotalSize(Number(e.target.value))} className={inputCls} required />
             </div>
-            <div>
+            <div title={t('trading.entrySpreadTooltip')}>
               <label className={labelCls}>{t('trading.entrySpread')}</label>
               <input type="number" step={0.001} min={0} value={entrySpread} onChange={e => setEntrySpread(Number(e.target.value))} className={inputCls} required />
             </div>

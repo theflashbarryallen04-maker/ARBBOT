@@ -110,11 +110,25 @@ export class OrderRecovery {
     return ZERO;
   }
 
-  /** Retry order with wider offset. */
+  /** Retry order with wider offset. Fetches fresh price instead of using stale refPrice. */
   async retryWider(
-    ex: CcxtExchange, side: string, refPrice: Decimal, amount: Decimal,
+    ex: CcxtExchange, side: string, _refPrice: Decimal, amount: Decimal,
   ): Promise<Decimal | null> {
-    const price = side === 'buy' ? refPrice.mul(ONE.plus(RETRY_OFFSET)) : refPrice.mul(ONE.minus(RETRY_OFFSET));
+    // Fetch current market price — refPrice may be stale after failed leg
+    let currentPrice: Decimal;
+    try {
+      const ticker = await ex.fetchTicker(this.symbol);
+      currentPrice = new Decimal(String(ticker['last'] ?? '0'));
+      if (currentPrice.lte(ZERO)) {
+        this.logger.error(`Invalid ticker price from ${ex.id}: ${currentPrice}`);
+        return null;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Failed to fetch fresh price for retry on ${ex.id}: ${msg}`);
+      return null;
+    }
+    const price = side === 'buy' ? currentPrice.mul(ONE.plus(RETRY_OFFSET)) : currentPrice.mul(ONE.minus(RETRY_OFFSET));
     const aF = parseFloat(ex.amountToPrecision(this.symbol, amount.toString()));
     const pF = parseFloat(ex.priceToPrecision(this.symbol, price.toString()));
     try {
@@ -157,7 +171,14 @@ export class OrderRecovery {
       for (let i = 0; i < FLATTEN_MAX_RETRIES; i++) {
         await sleep(500);
         await cancelAndVerify(ex, lastId, opp, this.symbol, this.logger);
-        const retry = await createOrderWithTimeout(ex, this.symbol, opp, aF, pF);
+        // Re-fetch ticker on each retry — price may have moved significantly
+        const retryTicker = await ex.fetchTicker(this.symbol);
+        const retryLast = new Decimal(String(retryTicker['last'] ?? '0'));
+        const retryPrice = opp === 'buy'
+          ? retryLast.mul(ONE.plus(RETRY_OFFSET))
+          : retryLast.mul(ONE.minus(RETRY_OFFSET));
+        const retryPF = parseFloat(ex.priceToPrecision(this.symbol, retryPrice.toString()));
+        const retry = await createOrderWithTimeout(ex, this.symbol, opp, aF, retryPF);
         lastId = String(retry['id']);
         if (this.stateFn) await this.stateFn(lastId, ex.id);
         const [rf] = await waitForFill(ex, lastId, this.symbol, this.logger);

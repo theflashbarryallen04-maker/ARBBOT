@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { clearAuth, getUsername } from '../lib/auth'
 import { api } from '../lib/api'
+import { useToast } from '../hooks/useToast'
 import KreackerLogo from '../components/KreackerLogo'
 import Navigation from '../components/Navigation'
 import BalanceTable from '../components/BalanceTable'
@@ -56,6 +57,7 @@ export default function Monitoring() {
   const navigate = useNavigate()
   const username = getUsername()
   const { t } = useTranslation()
+  const { addToast } = useToast()
 
   const [activeTab, setActiveTab] = useState<Tab>('balances')
   const [loading, setLoading] = useState(false)
@@ -120,7 +122,7 @@ export default function Monitoring() {
         setBalances(flattenBalances(data))
         setUnlocked(true)
       })
-      .catch(() => {})
+      .catch((e: any) => addToast(e?.message || t('monitoring.wrongPassword'), 'monitoring'))
       .finally(() => setUnlocking(false))
   }
 

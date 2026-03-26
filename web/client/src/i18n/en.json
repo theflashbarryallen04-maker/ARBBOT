@@ -7,7 +7,8 @@
     "credentials": "Credentials",
     "watchlist": "Watchlist",
     "admin": "Admin",
-    "logout": "Logout"
+    "logout": "Logout",
+    "menu": "Menu"
   },
   "auth": {
     "title": "Kreaker",
@@ -44,7 +45,8 @@
     "step3": "Click Start Monitoring",
     "live": "Live",
     "reconnecting": "Reconnecting… (attempt {{count}})",
-    "loadingHistory": "Loading history…"
+    "loadingHistory": "Loading history…",
+    "nextFunding": "Next funding"
   },
   "credentials": {
     "title": "API Credentials",
@@ -62,7 +64,12 @@
     "verified": "Verified",
     "notVerified": "Not verified",
     "deleteConfirm": "Delete this credential? This cannot be undone.",
-    "noCredentials": "No API credentials added yet"
+    "noCredentials": "No API credentials added yet",
+    "verifyTitle": "Verify Credential",
+    "verifyHint": "Enter your account password to verify this API credential.",
+    "verifying": "Verifying...",
+    "verifiedSuccess": "Credential verified",
+    "verifyFailed": "Verification failed"
   },
   "trading": {
     "title": "Trading",
@@ -102,7 +109,12 @@
     "startBot": "Start Bot",
     "startPasswordHint": "Enter your password to decrypt API keys and start the bot.",
     "passwordPlaceholder": "Password",
-    "starting": "Starting..."
+    "starting": "Starting...",
+    "modeTooltip": "Open — open positions only. Close — close positions only. Dual — automatically open and close.",
+    "chunkSizeTooltip": "Size of a single chunk (USDT)",
+    "totalSizeTooltip": "Total position size (USDT)",
+    "entrySpreadTooltip": "Minimum spread to enter (%)",
+    "leverageTooltip": "Leverage (1-20x)"
   },
   "monitoring": {
     "title": "Monitoring",
@@ -143,7 +155,8 @@
     "unlocking": "Unlocking...",
     "selectBot": "Select bot",
     "noBot": "— no bot —",
-    "lockedHint": "Enter vault password to view balances and positions"
+    "lockedHint": "Enter vault password to view balances and positions",
+    "wrongPassword": "Wrong vault password"
   },
   "radar": {
     "title": "Pair Radar",
@@ -207,7 +220,8 @@
     "shownAsDashedLine": "Shown as dashed line on chart",
     "confirming": "Confirming\u2026",
     "confirmEntry": "Confirm Entry",
-    "resetEntry": "Reset Entry"
+    "resetEntry": "Reset Entry",
+    "current": "Current"
   },
   "spreadChart": {
     "entry": "Entry",

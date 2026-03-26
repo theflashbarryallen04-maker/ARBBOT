@@ -42,29 +42,40 @@ export class SpreadRecorderService implements OnModuleInit, OnModuleDestroy {
     const now = Math.floor(Date.now() / 1000);
     const supabase = this.supabaseService.getClient();
 
-    for (const setupId of setupIds) {
-      try {
-        const { data: setup } = await supabase
-          .from('setups').select('*').eq('id', setupId).single();
-        if (!setup?.coin) continue;
+    try {
+      // Single batch SELECT for all active setups
+      const { data: setups, error: fetchErr } = await supabase
+        .from('setups').select('*').in('id', Array.from(setupIds));
+      if (fetchErr) {
+        this.logger.error(`Failed to fetch setups batch: ${fetchErr.message}`);
+        return;
+      }
+      if (!setups || setups.length === 0) return;
 
+      // Compute spreads and collect rows for batch insert
+      const rows: Array<{ setup_id: number; timestamp: number; entry_spread: number; exit_spread: number }> = [];
+      for (const setup of setups) {
+        if (!setup.coin) continue;
         const spread = this.computeSetupSpread(setup, now);
         if (!spread) continue;
-
-        const { error } = await supabase.from('spread_history').insert({
-          setup_id: setupId,
+        rows.push({
+          setup_id: setup.id as number,
           timestamp: now,
           entry_spread: spread.entry,
           exit_spread: spread.exit,
         });
-
-        if (error) {
-          this.logger.error(`Failed to insert spread for setup ${setupId}: ${error.message}`);
-        }
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        this.logger.error(`Error recording setup ${setupId}: ${message}`);
       }
+
+      if (rows.length === 0) return;
+
+      // Single batch INSERT
+      const { error: insertErr } = await supabase.from('spread_history').insert(rows);
+      if (insertErr) {
+        this.logger.error(`Failed to batch insert spreads: ${insertErr.message}`);
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Error recording spreads: ${message}`);
     }
   }
 

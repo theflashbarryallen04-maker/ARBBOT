@@ -35,3 +35,6 @@ export const HEALTH_CHECK_TIMEOUT = 10_000;
 
 /** Default minimum margin in USDT. */
 export const DEFAULT_MIN_MARGIN = new Decimal('10');
+
+/** Minimum minutes before next funding to allow opening a new position. */
+export const MIN_MINUTES_BEFORE_FUNDING = 10;
