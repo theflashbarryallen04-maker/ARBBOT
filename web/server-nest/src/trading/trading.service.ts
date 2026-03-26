@@ -277,11 +277,10 @@ export class TradingService implements OnModuleInit {
 
   /** Handle progress callbacks from the engine and forward via WebSocket. */
   private handleEngineProgress(userId: string, update: ProgressUpdate): void {
-    const spread = update.currentSpread !== null ? parseFloat(update.currentSpread) : undefined;
     this.emitBotUpdate(userId, update.botId, {
       status: update.status,
-      filledSize: parseFloat(update.filledSize),
-      currentSpread: spread,
+      filledSize: update.filledSize,
+      currentSpread: update.currentSpread ?? undefined,
     });
     // If engine transitioned to error, also emit error_event
     if (update.status === BotStatus.ERROR) {
@@ -293,7 +292,7 @@ export class TradingService implements OnModuleInit {
   private emitBotUpdate(
     userId: string,
     botId: string,
-    payload: { status?: string; filledSize?: number; currentSpread?: number },
+    payload: { status?: string; filledSize?: string; currentSpread?: string },
   ): void {
     this.wsGateway.notifyUser(userId, {
       type: 'bot_update',

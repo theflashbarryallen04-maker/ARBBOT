@@ -5,6 +5,7 @@ export type CcxtExchange = {
   setMarginMode: (mode: string, symbol: string) => Promise<unknown>;
   setPositionMode: (hedged: boolean, symbol: string) => Promise<unknown>;
   fetchTicker: (symbol: string) => Promise<Record<string, unknown>>;
+  fetchFundingRate: (symbol: string) => Promise<Record<string, unknown>>;
   fetchBalance: () => Promise<Record<string, Record<string, unknown>>>;
   createOrder: (
     symbol: string, type: string, side: string,

@@ -4,6 +4,7 @@ import { BotMode, BotStatus } from '../models/bot.interface';
 import { OrderExecutor } from './order-executor';
 import { RiskManager } from './risk-manager';
 import { CcxtExchange, LogCallback, ProgressCallback, sleep } from './types';
+import { MIN_MINUTES_BEFORE_FUNDING } from '../constants';
 
 const ZERO = new Decimal('0');
 
@@ -226,11 +227,11 @@ export class ArbitrageEngine {
       return;
     }
 
-    // TODO: Before executing, check time until next funding period.
-    // If less than MIN_MINUTES_BEFORE_FUNDING (10 min), skip entry to avoid
-    // paying fees without collecting funding. Requires adding fetchFundingRate
-    // to CcxtExchange interface and passing fundingTimestamp here.
-    // See: constants.ts MIN_MINUTES_BEFORE_FUNDING
+    // Check time until next funding period — skip entry if too close
+    if (await this.isTooCloseToFunding()) {
+      await this.log('info', `Skipping entry: less than ${MIN_MINUTES_BEFORE_FUNDING} min until funding`);
+      return;
+    }
 
     this.executing = true;
     try {
@@ -285,6 +286,24 @@ export class ArbitrageEngine {
       filledSize: this.filledTotal.toString(),
       currentSpread: spread !== null ? spread.toFixed(4) : null,
     });
+  }
+
+  /**
+   * Check if the next funding period is too close to safely open a position.
+   * Returns true if less than MIN_MINUTES_BEFORE_FUNDING minutes remain.
+   */
+  private async isTooCloseToFunding(): Promise<boolean> {
+    try {
+      const rate = await this.longEx.fetchFundingRate(this.config.symbol);
+      const nextTs = rate['fundingTimestamp'] as number | undefined;
+      if (!nextTs) return false; // Can't determine — allow entry
+      const minutesUntilFunding = (nextTs - Date.now()) / 60_000;
+      return minutesUntilFunding >= 0 && minutesUntilFunding < MIN_MINUTES_BEFORE_FUNDING;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Failed to check funding time: ${msg}`);
+      return false; // On error, allow entry rather than blocking indefinitely
+    }
   }
 
   private async log(level: string, message: string): Promise<void> {
