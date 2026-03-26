@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RadarPair } from '../pages/Radar'
+import { api } from '../lib/api'
 
 interface Props {
   pairs: RadarPair[]
@@ -43,11 +44,22 @@ const COL_KEYS = [
 
 export default function RadarTable({ pairs, onSelect }: Props) {
   const [, setTick] = useState(0)
+  const [addedToWl, setAddedToWl] = useState<Set<string>>(new Set())
   const { t } = useTranslation()
 
   useEffect(() => {
     const id = setInterval(() => setTick(v => v + 1), 1000)
     return () => clearInterval(id)
+  }, [])
+
+  const handleAddToWatchlist = useCallback(async (pair: RadarPair) => {
+    const key = `${pair.coin}-${pair.exchangeA}-${pair.exchangeB}`
+    try {
+      await api.addToWatchlist({ coin: pair.coin, exchangeA: pair.exchangeA, exchangeB: pair.exchangeB })
+      setAddedToWl(prev => new Set(prev).add(key))
+    } catch {
+      // request failed — button stays unchanged so user can retry
+    }
   }, [])
 
   if (pairs.length === 0) return null
@@ -72,7 +84,9 @@ export default function RadarTable({ pairs, onSelect }: Props) {
               const fundingAColor = pair.fundingA >= 0 ? 'text-green-400' : 'text-red-400'
               const fundingBColor = pair.fundingB >= 0 ? 'text-green-400' : 'text-red-400'
               const avgInterval = (pair.intervalA + pair.intervalB) / 2
-              const apr = avgInterval > 0 ? pair.spread * (24 / avgInterval) * 365 * 100 : 0
+              const apr = pair.spreadApr != null
+                ? pair.spreadApr * 100
+                : (avgInterval > 0 ? pair.spread * (24 / avgInterval) * 365 * 100 : 0)
 
               return (
                 <tr
@@ -107,13 +121,26 @@ export default function RadarTable({ pairs, onSelect }: Props) {
                     <span className="text-neutral-700 mx-1">|</span>
                     <span className="text-neutral-500">{pair.exchangeB}:</span> {formatCountdown(pair.nextFundingB)}
                   </td>
-                  <td className="px-3 py-2">
-                    <button
-                      onClick={() => onSelect(pair)}
-                      className="text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-0.5 rounded border border-neutral-800 hover:border-neutral-600"
-                    >
-                      {t('radar.selectPair')}
-                    </button>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => onSelect(pair)}
+                        className="text-xs text-blue-400 hover:text-blue-300 transition-colors px-2 py-0.5 rounded border border-neutral-800 hover:border-neutral-600"
+                      >
+                        {t('radar.selectPair')}
+                      </button>
+                      <button
+                        onClick={() => handleAddToWatchlist(pair)}
+                        title={t('radar.addToWatchlist')}
+                        className={`text-xs px-1.5 py-0.5 rounded border transition-colors ${
+                          addedToWl.has(`${pair.coin}-${pair.exchangeA}-${pair.exchangeB}`)
+                            ? 'text-yellow-400 border-yellow-700'
+                            : 'text-neutral-500 border-neutral-800 hover:text-yellow-400 hover:border-neutral-600'
+                        }`}
+                      >
+                        {addedToWl.has(`${pair.coin}-${pair.exchangeA}-${pair.exchangeB}`) ? '\u2605' : '\u2606'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )

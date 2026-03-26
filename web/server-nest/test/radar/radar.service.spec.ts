@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { RadarService } from '../../src/radar/radar.service';
+import { SupabaseService } from '../../src/config/supabase.service';
 import { ExchangesService } from '../../src/exchanges/exchanges.service';
 import { RadarFilters } from '../../src/radar/radar.types';
 
@@ -27,9 +28,18 @@ describe('RadarService', () => {
   let service: RadarService;
   let exchangesService: ExchangesService;
 
+  const mockSupabase = {
+    isInitialized: jest.fn().mockReturnValue(false),
+    getClient: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [RadarService, ExchangesService],
+      providers: [
+        RadarService,
+        ExchangesService,
+        { provide: SupabaseService, useValue: mockSupabase },
+      ],
     }).compile();
 
     service = module.get<RadarService>(RadarService);

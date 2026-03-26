@@ -13,6 +13,7 @@ export interface RadarPair {
   exchangeA: string
   exchangeB: string
   spread: number
+  spreadApr?: number
   fundingA: number
   fundingB: number
   intervalA: number
@@ -28,7 +29,7 @@ export interface RadarFiltersState {
   minSpread: number
   maxSpread: number
   interval: 'all' | '4h' | '8h'
-  sortBy: 'spread' | 'fundingA' | 'fundingB'
+  sortBy: 'spread' | 'apr' | 'funding'
 }
 
 const DEFAULT_FILTERS: RadarFiltersState = {
@@ -48,7 +49,7 @@ export default function Radar() {
   const [filters, setFilters] = useState<RadarFiltersState>(DEFAULT_FILTERS)
   const [loading, setLoading] = useState(false)
   const [lastRefresh, setLastRefresh] = useState<number>(0)
-  const [refreshInterval, setRefreshInterval] = useState(30)
+  const [refreshInterval, setRefreshInterval] = useState(5)
   const filtersRef = useRef(filters)
   filtersRef.current = filters
 
@@ -143,7 +144,7 @@ export default function Radar() {
             </div>
             <div className="flex items-center gap-1">
               <span className="text-xs text-neutral-600 mr-1">{t('radar.refresh')}</span>
-              {[5, 10, 30, 60].map(s => (
+              {[1, 2, 5, 10].map(s => (
                 <button
                   key={s}
                   onClick={() => setRefreshInterval(s)}

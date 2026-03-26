@@ -11,6 +11,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
 import { RadarModule } from './radar/radar.module';
 import { TelegramModule } from './telegram/telegram.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
+import { LogsModule } from './logs/logs.module';
 import { HealthController } from './health/health.controller';
 
 const THROTTLE_TTL_MS = 60_000;
@@ -38,6 +39,7 @@ const THROTTLE_LIMIT = 100;
     RadarModule,
     TelegramModule,
     WatchlistModule,
+    LogsModule,
   ],
   controllers: [HealthController],
 })

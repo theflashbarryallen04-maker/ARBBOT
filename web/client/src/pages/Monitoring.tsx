@@ -10,6 +10,39 @@ import PositionTable from '../components/PositionTable'
 import OrderHistory from '../components/OrderHistory'
 import PnLSummary from '../components/PnLSummary'
 
+interface ExchangeBalanceRaw {
+  exchange: string
+  label?: string
+  assets: { asset: string; free: string | number; locked: string | number; total: string | number; usdValue: string | number | null }[]
+}
+
+interface FlatBalance {
+  exchange: string
+  asset: string
+  free: number
+  locked: number
+  total: number
+  usdValue: number
+}
+
+/** Flatten nested exchange balance response into a flat array for BalanceTable. */
+function flattenBalances(raw: ExchangeBalanceRaw[]): FlatBalance[] {
+  const result: FlatBalance[] = []
+  for (const eb of raw) {
+    for (const a of eb.assets) {
+      result.push({
+        exchange: eb.exchange,
+        asset: a.asset,
+        free: Number(a.free),
+        locked: Number(a.locked),
+        total: Number(a.total),
+        usdValue: a.usdValue != null ? Number(a.usdValue) : 0,
+      })
+    }
+  }
+  return result
+}
+
 type Tab = 'balances' | 'positions' | 'orders' | 'pnl'
 
 const TAB_KEYS: { key: Tab; labelKey: string }[] = [
@@ -58,7 +91,7 @@ export default function Monitoring() {
 
     setLoading(true)
     const fetcher =
-      tab === 'balances' ? api.getBalances(password).then(setBalances) :
+      tab === 'balances' ? api.getBalances(password).then((d: ExchangeBalanceRaw[]) => setBalances(flattenBalances(d))) :
       tab === 'positions' ? api.getPositions(password).then(setPositions) :
       tab === 'orders' ? api.getOrders(selectedBotId).then(setOrders) :
       api.getPnl(selectedBotId).then(setPnl)
@@ -83,8 +116,8 @@ export default function Monitoring() {
     setUnlocking(true)
     // Try fetching balances to verify password works
     api.getBalances(password)
-      .then((data) => {
-        setBalances(data)
+      .then((data: ExchangeBalanceRaw[]) => {
+        setBalances(flattenBalances(data))
         setUnlocked(true)
       })
       .catch(() => {})

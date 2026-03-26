@@ -97,8 +97,32 @@ export class ArbitrageEngine {
   private async runLoop(): Promise<void> {
     await this.waitForPrices();
     if (this.stopRequested) return;
-    if (this.config.mode === BotMode.CLOSE) await this.runCloseLoop();
-    else await this.runOpenLoop();
+
+    if (this.config.mode === BotMode.CLOSE) {
+      await this.runCloseLoop();
+    } else if (this.config.mode === BotMode.DUAL) {
+      await this.runDualLoop();
+    } else {
+      await this.runOpenLoop();
+    }
+  }
+
+  /**
+   * Dual mode: first run open loop until totalSize is filled,
+   * then automatically switch to close loop to unwind the position.
+   */
+  private async runDualLoop(): Promise<void> {
+    await this.log('info', 'Dual mode: starting open phase');
+    await this.runOpenLoop();
+
+    // If user requested stop or engine halted with error — do not proceed to close
+    if (this.stopRequested || this.status === BotStatus.ERROR) return;
+
+    // Open phase sets status to STOPPED via complete() — restore to RUNNING for close phase
+    this.status = BotStatus.RUNNING;
+    this.filledTotal = ZERO;
+    await this.log('info', 'Dual mode: open phase complete, switching to close phase');
+    await this.runCloseLoop();
   }
   private async waitForPrices(): Promise<void> {
     await this.log('info', 'Waiting for price data...');

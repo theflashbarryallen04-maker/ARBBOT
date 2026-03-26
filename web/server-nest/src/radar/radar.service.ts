@@ -1,9 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { SupabaseService } from '../config/supabase.service';
 import { ExchangesService } from '../exchanges/exchanges.service';
 import {
   RadarPair,
   RadarFilters,
   ExchangeFundingInfo,
+  TrendDirection,
 } from './radar.types';
 import { EXCHANGE_FETCHERS } from './exchange-fetchers';
 
@@ -11,6 +13,8 @@ const CACHE_TTL_MS = 30_000;
 const HOURS_PER_DAY = 24;
 const DAYS_PER_YEAR = 365;
 const DEFAULT_PERIODS_PER_DAY = 3;
+const SECONDS_PER_DAY = 86_400;
+const TREND_THRESHOLD = 0.10;
 
 interface CachedResult {
   data: RadarPair[];
@@ -23,7 +27,10 @@ export class RadarService {
   private readonly logger = new Logger(RadarService.name);
   private cache: CachedResult | null = null;
 
-  constructor(private readonly exchangesService: ExchangesService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly exchangesService: ExchangesService,
+  ) {}
 
   /** Get available exchange names from the registry. */
   getExchangeNames(): string[] {
@@ -50,7 +57,9 @@ export class RadarService {
     const fundingMap = await this.fetchAllFundingRates(exchangeNames);
     const lookup = this.buildLookup(fundingMap);
     const coinExchanges = this.groupByCoins(fundingMap);
-    return this.buildPairs(coinExchanges, lookup);
+    const pairs = this.buildPairs(coinExchanges, lookup);
+    await this.enrichTrends(pairs);
+    return pairs;
   }
 
   /** Fetch funding rates from all exchanges in parallel. */
@@ -145,6 +154,73 @@ export class RadarService {
       }
     }
     return pairs.sort((a, b) => b.spread - a.spread);
+  }
+
+  /** Enrich pairs with day/week trend from funding_history. */
+  private async enrichTrends(pairs: RadarPair[]): Promise<void> {
+    if (pairs.length === 0) return;
+
+    try {
+      if (!this.supabaseService.isInitialized()) return;
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const weekAgoSec = nowSec - 7 * SECONDS_PER_DAY;
+
+      const supabase = this.supabaseService.getClient();
+      const { data: rows, error } = await supabase
+        .from('funding_history')
+        .select('exchange, symbol, timestamp, rate')
+        .gte('timestamp', weekAgoSec)
+        .order('timestamp', { ascending: true });
+
+      if (error || !rows || rows.length === 0) return;
+
+      // Build lookup: "exchange:COIN" -> array of { timestamp, rate }
+      const history = new Map<string, { timestamp: number; rate: number }[]>();
+      for (const row of rows as { exchange: string; symbol: string; timestamp: number; rate: number }[]) {
+        const coin = row.symbol.replace(/USDT$/i, '').toUpperCase();
+        const key = `${row.exchange}:${coin}`;
+        if (!history.has(key)) history.set(key, []);
+        history.get(key)!.push({ timestamp: row.timestamp, rate: row.rate });
+      }
+
+      const dayAgoSec = nowSec - SECONDS_PER_DAY;
+
+      for (const pair of pairs) {
+        const histA = history.get(`${pair.exchangeA}:${pair.coin}`) ?? [];
+        const histB = history.get(`${pair.exchangeB}:${pair.coin}`) ?? [];
+        if (histA.length === 0 || histB.length === 0) continue;
+
+        pair.trendDay = this.computeTrend(histA, histB, pair.spread, dayAgoSec);
+        pair.trendWeek = this.computeTrend(histA, histB, pair.spread, weekAgoSec);
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Trend enrichment failed (fallback to flat): ${message}`);
+    }
+  }
+
+  /** Compute trend by comparing current spread to historical average since cutoff. */
+  private computeTrend(
+    histA: { timestamp: number; rate: number }[],
+    histB: { timestamp: number; rate: number }[],
+    currentSpread: number,
+    sinceSec: number,
+  ): TrendDirection {
+    const ratesA = histA.filter((h) => h.timestamp >= sinceSec);
+    const ratesB = histB.filter((h) => h.timestamp >= sinceSec);
+    if (ratesA.length === 0 || ratesB.length === 0) return 'flat';
+
+    const avgA = ratesA.reduce((s, r) => s + r.rate, 0) / ratesA.length;
+    const avgB = ratesB.reduce((s, r) => s + r.rate, 0) / ratesB.length;
+    const avgSpread = Math.abs(avgA - avgB);
+
+    if (avgSpread === 0) return currentSpread > 0 ? 'up' : 'flat';
+    const ratio = (currentSpread - avgSpread) / avgSpread;
+
+    if (ratio > TREND_THRESHOLD) return 'up';
+    if (ratio < -TREND_THRESHOLD) return 'down';
+    return 'flat';
   }
 
   private applyFilters(pairs: RadarPair[], f: RadarFilters): RadarPair[] {

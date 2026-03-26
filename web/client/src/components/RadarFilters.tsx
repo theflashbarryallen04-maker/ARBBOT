@@ -86,8 +86,8 @@ export default function RadarFilters({ filters, onChange }: Props) {
             className="w-full sm:w-auto bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-300 focus:outline-none focus:border-neutral-600"
           >
             <option value="spread">{t('radar.spread')}</option>
-            <option value="fundingA">{t('radar.fundingA')}</option>
-            <option value="fundingB">{t('radar.fundingB')}</option>
+            <option value="apr">{t('radar.apr')}</option>
+            <option value="funding">{t('radar.funding')}</option>
           </select>
         </div>
       </div>

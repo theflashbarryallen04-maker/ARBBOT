@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { SupabaseService } from '../config/supabase.service';
 import { CredentialsService } from '../credentials/credentials.service';
@@ -19,7 +20,7 @@ interface CcxtConstructor {
 }
 
 @Injectable()
-export class TradingService {
+export class TradingService implements OnModuleInit {
   private readonly logger = new Logger(TradingService.name);
   private readonly runningEngines = new Map<string, ArbitrageEngine>();
 
@@ -27,6 +28,47 @@ export class TradingService {
     private readonly supabase: SupabaseService,
     private readonly credentials: CredentialsService,
   ) {}
+
+  /**
+   * On server startup, reset any bots stuck in 'running' status.
+   * After a restart (e.g. Railway cold start) the in-memory engine Map is empty,
+   * but Supabase may still show bots as 'running'. Mark them as 'error' so the
+   * user knows they need to restart manually.
+   */
+  async onModuleInit(): Promise<void> {
+    try {
+      const { data, error } = await this.supabase.getClient()
+        .from(BOTS_TABLE)
+        .select('id')
+        .eq('status', BotStatus.RUNNING);
+
+      if (error) {
+        this.logger.error(`Failed to query running bots on startup: ${error.message}`);
+        return;
+      }
+
+      const staleBots = data ?? [];
+      if (staleBots.length === 0) return;
+
+      const ids = staleBots.map((row: Record<string, unknown>) => String(row['id']));
+      this.logger.warn(`Found ${ids.length} bot(s) stuck in 'running' after restart: ${ids.join(', ')}`);
+
+      const errorMsg = 'Server restarted — bot stopped. Please restart manually.';
+      const { error: updateError } = await this.supabase.getClient()
+        .from(BOTS_TABLE)
+        .update({ status: BotStatus.ERROR, error_message: errorMsg, updated_at: new Date().toISOString() })
+        .eq('status', BotStatus.RUNNING);
+
+      if (updateError) {
+        this.logger.error(`Failed to reset stale bots: ${updateError.message}`);
+      } else {
+        this.logger.log(`Reset ${ids.length} stale bot(s) to 'error' status.`);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`onModuleInit error: ${msg}`);
+    }
+  }
 
   /** Create a new bot record in Supabase. */
   async create(userId: string, config: BotConfig): Promise<BotRecord> {

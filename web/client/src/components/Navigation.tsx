@@ -1,5 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { getRole } from '../lib/auth'
 import LanguageSwitcher from './LanguageSwitcher'
 
 const NAV_ITEMS: { path: string; labelKey: string }[] = [
@@ -11,15 +12,20 @@ const NAV_ITEMS: { path: string; labelKey: string }[] = [
   { path: '/credentials', labelKey: 'nav.credentials' },
 ]
 
+const ADMIN_ITEM = { path: '/admin', labelKey: 'nav.admin' }
+
 export default function Navigation() {
   const location = useLocation()
   const navigate = useNavigate()
   const { t } = useTranslation()
 
+  const isAdmin = getRole() === 'admin'
+  const items = isAdmin ? [...NAV_ITEMS, ADMIN_ITEM] : NAV_ITEMS
+
   return (
     <div className="hidden sm:flex items-center gap-2">
       <nav className="flex items-center gap-1 bg-[#141414] border border-neutral-800 rounded-lg p-1">
-        {NAV_ITEMS.map(item => {
+        {items.map(item => {
           const isActive = item.path === '/'
             ? location.pathname === '/'
             : location.pathname.startsWith(item.path)

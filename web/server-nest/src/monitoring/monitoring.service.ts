@@ -110,18 +110,36 @@ export class MonitoringService {
     }));
   }
 
-  /** Computes P&L summary from order history and current positions. */
+  /**
+   * Computes P&L summary from order history and current positions.
+   *
+   * realized = sum(sell notional) - sum(buy notional), where notional = price * filled.
+   * This gives a rough realized P&L: positive when sells exceed buys.
+   * For a single-side position (only buys or only sells) the value represents
+   * the notional exposure with appropriate sign.
+   *
+   * TODO: unrealized P&L requires fetching current mark prices from exchanges
+   *       and comparing against entry prices. Currently hardcoded to 0.
+   */
   async getPnl(userId: string, botId: string): Promise<PnlSummary> {
     const orders = await this.getOrderHistory(userId, botId);
 
-    let realized = new Decimal(0);
+    let sellVolume = new Decimal(0);
+    let buyVolume = new Decimal(0);
     let funding = new Decimal(0);
     let fees = new Decimal(0);
 
     for (const order of orders) {
-      realized = realized.plus(new Decimal(order.price || '0').times(new Decimal(order.filled || '0')));
+      const notional = new Decimal(order.price || '0').times(new Decimal(order.filled || '0'));
+      if (order.side === 'sell') {
+        sellVolume = sellVolume.plus(notional);
+      } else {
+        buyVolume = buyVolume.plus(notional);
+      }
       fees = fees.plus(new Decimal(order.fees || '0'));
     }
+
+    const realized = sellVolume.minus(buyVolume);
 
     const { data: fundingRows } = await this.supabase.getClient()
       .from('bot_logs')
@@ -134,6 +152,7 @@ export class MonitoringService {
       funding = funding.plus(new Decimal(String((row as Record<string, unknown>).amount ?? '0')));
     }
 
+    // TODO: compute unrealized from current mark prices vs entry prices
     const unrealized = new Decimal(0);
     const net = realized.plus(funding).minus(fees).plus(unrealized);
 
