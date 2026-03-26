@@ -58,11 +58,11 @@ export default function Radar() {
     try {
       const f = filtersRef.current
       const params: Record<string, string> = {}
-      if (f.minSpread > 0) params.minSpread = String(f.minSpread)
-      if (f.maxSpread < 100) params.maxSpread = String(f.maxSpread)
+      if (f.minSpread > 0) params.min_spread = String(f.minSpread)
+      if (f.maxSpread < 100) params.max_spread = String(f.maxSpread)
       if (f.exchanges.length > 0) params.exchanges = f.exchanges.join(',')
       if (f.interval !== 'all') params.interval = f.interval
-      if (f.sortBy !== 'spread') params.sortBy = f.sortBy
+      if (f.sortBy !== 'spread') params.sort_by = f.sortBy
       const data = await api.getRadarPairs(params as any)
       setPairs(data)
       setLastRefresh(Date.now())

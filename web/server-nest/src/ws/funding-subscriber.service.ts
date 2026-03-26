@@ -143,13 +143,13 @@ export class FundingSubscriberService implements OnModuleDestroy {
       exchange,
       symbol: sym,
       timestamp: p.timestamp,
-      rate: p.rate,
-      next_time: p.nextTime,
+      funding_rate: p.rate,
+      next_funding_time: p.nextTime,
     }));
 
     const { error } = await supabase
       .from('funding_history')
-      .upsert(rows, { onConflict: 'exchange,symbol,timestamp' });
+      .upsert(rows, { onConflict: 'exchange,symbol,next_funding_time' });
 
     if (error) {
       this.logger.error(`Funding history upsert failed ${exchange}:${coin}: ${error.message}`);

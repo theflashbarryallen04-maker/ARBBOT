@@ -24,6 +24,15 @@ export type NotifyCallback = (message: string) => Promise<void>;
 export type StateCallback = (orderId: string | null, exchangeId: string) => Promise<void>;
 export type LogCallback = (botId: string, level: string, message: string) => Promise<void>;
 
+/** Callback fired after each chunk execution with progress data. */
+export interface ProgressUpdate {
+  botId: string;
+  status: string;
+  filledSize: string;
+  currentSpread: string | null;
+}
+export type ProgressCallback = (update: ProgressUpdate) => void;
+
 /** Delay helper. */
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

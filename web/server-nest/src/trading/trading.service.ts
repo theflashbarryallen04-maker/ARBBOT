@@ -8,7 +8,9 @@ import {
 } from '@nestjs/common';
 import { SupabaseService } from '../config/supabase.service';
 import { CredentialsService } from '../credentials/credentials.service';
+import { WsGateway } from '../ws/ws.gateway';
 import { ArbitrageEngine, EngineConfig } from './engine/arbitrage-engine';
+import { ProgressUpdate } from './engine/types';
 import { BotConfig, BotLogEntry, BotMode, BotRecord, BotStatus } from './models/bot.interface';
 import { MAX_BOTS_PER_USER } from './constants';
 
@@ -23,10 +25,13 @@ interface CcxtConstructor {
 export class TradingService implements OnModuleInit {
   private readonly logger = new Logger(TradingService.name);
   private readonly runningEngines = new Map<string, ArbitrageEngine>();
+  /** Maps botId to userId for WS notifications from background engine. */
+  private readonly botOwners = new Map<string, string>();
 
   constructor(
     private readonly supabase: SupabaseService,
     private readonly credentials: CredentialsService,
+    private readonly wsGateway: WsGateway,
   ) {}
 
   /**
@@ -77,7 +82,7 @@ export class TradingService implements OnModuleInit {
     }
     const { data, error } = await this.supabase.getClient()
       .from(BOTS_TABLE)
-      .insert({ user_id: userId, config, status: BotStatus.STOPPED, filled_total: '0', error_message: null })
+      .insert({ user_id: userId, config, status: BotStatus.STOPPED, filled_size: '0', error_message: null })
       .select('*').single();
     if (error) {
       this.logger.error(`Failed to create bot: ${error.message}`);
@@ -122,10 +127,13 @@ export class TradingService implements OnModuleInit {
       shortEx as never,
       engineConfig,
       (id, level, message) => this.writeLog(id, level, message),
+      (update: ProgressUpdate) => this.handleEngineProgress(userId, update),
     );
 
     this.runningEngines.set(botId, engine);
+    this.botOwners.set(botId, userId);
     await this.updateStatus(botId, BotStatus.RUNNING);
+    this.emitBotUpdate(userId, botId, { status: BotStatus.RUNNING });
 
     // Run engine in background — do not await
     engine.start().catch(async (err: unknown) => {
@@ -133,6 +141,8 @@ export class TradingService implements OnModuleInit {
       this.logger.error(`Engine ${botId} crashed: ${msg}`);
       await this.updateStatus(botId, BotStatus.ERROR, msg);
       this.runningEngines.delete(botId);
+      this.emitBotUpdate(userId, botId, { status: BotStatus.ERROR });
+      this.emitErrorEvent(userId, 'trading-engine', msg);
     });
   }
 
@@ -148,6 +158,8 @@ export class TradingService implements OnModuleInit {
     await engine.stop();
     this.runningEngines.delete(botId);
     await this.updateStatus(botId, BotStatus.STOPPED);
+    this.emitBotUpdate(userId, botId, { status: BotStatus.STOPPED });
+    this.botOwners.delete(botId);
   }
 
   /** Get all bots for a user. */
@@ -180,7 +192,7 @@ export class TradingService implements OnModuleInit {
       .from(BOT_LOGS_TABLE)
       .select('*')
       .eq('bot_id', botId)
-      .order('created_at', { ascending: false })
+      .order('timestamp', { ascending: false })
       .limit(100);
 
     if (error) {
@@ -189,7 +201,7 @@ export class TradingService implements OnModuleInit {
     }
 
     return (data ?? []).map((row: Record<string, unknown>) => ({
-      timestamp: String(row['created_at']),
+      timestamp: String(row['timestamp']),
       level: String(row['level'] ?? 'info'),
       message: String(row['message'] ?? ''),
     }));
@@ -244,13 +256,50 @@ export class TradingService implements OnModuleInit {
     return new ExchangeClass(cfg);
   }
 
+  /** Handle progress callbacks from the engine and forward via WebSocket. */
+  private handleEngineProgress(userId: string, update: ProgressUpdate): void {
+    const spread = update.currentSpread !== null ? parseFloat(update.currentSpread) : undefined;
+    this.emitBotUpdate(userId, update.botId, {
+      status: update.status,
+      filledSize: parseFloat(update.filledSize),
+      currentSpread: spread,
+    });
+    // If engine transitioned to error, also emit error_event
+    if (update.status === BotStatus.ERROR) {
+      this.emitErrorEvent(userId, 'trading-engine', `Bot ${update.botId} halted`);
+    }
+  }
+
+  /** Send a bot_update WS event to all connections of the user. */
+  private emitBotUpdate(
+    userId: string,
+    botId: string,
+    payload: { status?: string; filledSize?: number; currentSpread?: number },
+  ): void {
+    this.wsGateway.notifyUser(userId, {
+      type: 'bot_update',
+      botId,
+      ...payload,
+    });
+  }
+
+  /** Send an error_event WS event to all connections of the user. */
+  private emitErrorEvent(userId: string, source: string, message: string): void {
+    this.wsGateway.notifyUser(userId, {
+      type: 'error_event',
+      source,
+      message,
+      timestamp: Date.now(),
+    });
+  }
+
   private mapRow(row: Record<string, unknown>): BotRecord {
     return {
       id: String(row['id']),
       userId: String(row['user_id']),
       config: row['config'] as BotConfig,
       status: row['status'] as BotStatus,
-      filledTotal: String(row['filled_total'] ?? '0'),
+      filledTotal: String(row['filled_size'] ?? '0'),
       errorMessage: (row['error_message'] as string) ?? null,
       createdAt: String(row['created_at']),
       updatedAt: String(row['updated_at'] ?? row['created_at']),

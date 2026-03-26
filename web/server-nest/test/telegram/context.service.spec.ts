@@ -36,14 +36,14 @@ describe('ContextService', () => {
           }),
         };
       }
-      if (table === 'bot_logs') {
+      if (table === 'server_logs') {
         return {
           select: jest.fn().mockReturnValue({
             eq: jest.fn().mockReturnValue({
               gte: jest.fn().mockResolvedValue({ count: 3, error: null }),
               order: jest.fn().mockReturnValue({
                 limit: jest.fn().mockResolvedValue({
-                  data: [{ message: 'err1', source: 'bot', created_at: '2026-03-25T12:00:00Z' }],
+                  data: [{ message: 'err1', source: 'bot', timestamp: '2026-03-25T12:00:00Z' }],
                   error: null,
                 }),
               }),

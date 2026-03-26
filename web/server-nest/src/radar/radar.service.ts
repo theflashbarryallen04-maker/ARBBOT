@@ -169,7 +169,7 @@ export class RadarService {
       const supabase = this.supabaseService.getClient();
       const { data: rows, error } = await supabase
         .from('funding_history')
-        .select('exchange, symbol, timestamp, rate')
+        .select('exchange, symbol, timestamp, funding_rate')
         .gte('timestamp', weekAgoSec)
         .order('timestamp', { ascending: true });
 
@@ -177,11 +177,11 @@ export class RadarService {
 
       // Build lookup: "exchange:COIN" -> array of { timestamp, rate }
       const history = new Map<string, { timestamp: number; rate: number }[]>();
-      for (const row of rows as { exchange: string; symbol: string; timestamp: number; rate: number }[]) {
+      for (const row of rows as { exchange: string; symbol: string; timestamp: number; funding_rate: number }[]) {
         const coin = row.symbol.replace(/USDT$/i, '').toUpperCase();
         const key = `${row.exchange}:${coin}`;
         if (!history.has(key)) history.set(key, []);
-        history.get(key)!.push({ timestamp: row.timestamp, rate: row.rate });
+        history.get(key)!.push({ timestamp: row.timestamp, rate: row.funding_rate });
       }
 
       const dayAgoSec = nowSec - SECONDS_PER_DAY;

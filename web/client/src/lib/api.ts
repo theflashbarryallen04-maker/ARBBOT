@@ -56,9 +56,6 @@ export const api = {
   checkSymbol: (coin: string, signal?: AbortSignal) =>
     request<Record<string, { spot: boolean; futures: boolean; supportedTypes: string[] }>>(`/symbols/check?coin=${coin}`, { signal }),
 
-  adminLogin: (password: string) =>
-    request<{ ok: boolean }>('/admin/login', { method: 'POST', body: JSON.stringify({ password }) }),
-
   adminUsers: (adminPassword: string) =>
     request<any[]>('/admin/users', { headers: { 'x-admin-password': adminPassword } }),
 
@@ -67,10 +64,10 @@ export const api = {
 
   // Credentials
   listCredentials: () => request<any[]>('/credentials'),
-  addCredential: (data: { exchange: string; label: string; apiKey: string; apiSecret: string; passphrase?: string; password?: string }) =>
+  addCredential: (data: { exchange: string; label: string; api_key: string; api_secret: string; passphrase?: string; password: string }) =>
     request<any>('/credentials', { method: 'POST', body: JSON.stringify(data) }),
   verifyCredential: (id: number, userPassword: string) =>
-    request<{ verified: boolean }>(`/credentials/${id}/verify`, { method: 'POST', body: JSON.stringify({ userPassword }) }),
+    request<{ verified: boolean }>(`/credentials/${id}/verify`, { method: 'POST', body: JSON.stringify({ password: userPassword }) }),
   deleteCredential: (id: number) =>
     request<{ ok: boolean }>(`/credentials/${id}`, { method: 'DELETE' }),
 
@@ -90,7 +87,7 @@ export const api = {
   getPnl: (botId?: number) => request<any>(`/monitoring/pnl${botId != null ? `?bot_id=${botId}` : ''}`),
 
   // Radar
-  getRadarPairs: (params?: { minSpread?: number; maxSpread?: number; minApr?: number; exchanges?: string; interval?: string; sortBy?: string }) =>
+  getRadarPairs: (params?: { min_spread?: number; max_spread?: number; min_funding?: number; exchanges?: string; interval?: string; sort_by?: string }) =>
     request<any[]>(`/radar${params ? `?${new URLSearchParams(params as any).toString()}` : ''}`),
 
   // Watchlist

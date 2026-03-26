@@ -14,9 +14,13 @@ export default function Admin() {
     e.preventDefault()
     setError('')
     try {
-      await api.adminLogin(password)
+      const [u, s] = await Promise.all([
+        api.adminUsers(password),
+        api.adminStats(password)
+      ])
+      setUsers(u)
+      setStats(s)
       setAuthed(true)
-      loadData()
     } catch {
       setError(t('admin.invalidPassword'))
     }

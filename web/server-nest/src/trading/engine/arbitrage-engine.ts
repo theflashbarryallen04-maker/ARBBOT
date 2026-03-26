@@ -3,7 +3,7 @@ import { Logger } from '@nestjs/common';
 import { BotMode, BotStatus } from '../models/bot.interface';
 import { OrderExecutor } from './order-executor';
 import { RiskManager } from './risk-manager';
-import { CcxtExchange, LogCallback, sleep } from './types';
+import { CcxtExchange, LogCallback, ProgressCallback, sleep } from './types';
 
 const ZERO = new Decimal('0');
 
@@ -34,6 +34,7 @@ export class ArbitrageEngine {
     private readonly shortEx: CcxtExchange,
     private readonly config: EngineConfig,
     private readonly logCallback: LogCallback | null = null,
+    private readonly progressCallback: ProgressCallback | null = null,
   ) {
     this.riskManager = new RiskManager(
       longEx, shortEx, config.symbol,
@@ -55,6 +56,7 @@ export class ArbitrageEngine {
       `Engine started: ${this.config.mode} ${this.config.symbol} ` +
       `total=${this.config.totalSize} chunk=${this.config.chunkSize} spread=${this.config.targetSpread}%`,
     );
+    this.emitProgress();
     await this.runLoop();
   }
 
@@ -68,6 +70,7 @@ export class ArbitrageEngine {
     }
     this.status = BotStatus.STOPPED;
     await this.log('info', 'Engine stopped.');
+    this.emitProgress();
   }
 
   getStatus(): BotStatus { return this.status; }
@@ -122,6 +125,7 @@ export class ArbitrageEngine {
     this.status = BotStatus.RUNNING;
     this.filledTotal = ZERO;
     await this.log('info', 'Dual mode: open phase complete, switching to close phase');
+    this.emitProgress();
     await this.runCloseLoop();
   }
   private async waitForPrices(): Promise<void> {
@@ -133,6 +137,7 @@ export class ArbitrageEngine {
       if (Date.now() >= deadline) {
         this.status = BotStatus.ERROR;
         await this.log('error', 'Price feed timeout after 20s');
+        this.emitProgress();
         return;
       }
       await sleep(1000);
@@ -243,6 +248,7 @@ export class ArbitrageEngine {
       await this.log('info',
         `${mode === 'open' ? 'Opened' : 'Closed'}: ${filled} | ${this.filledTotal}/${this.config.totalSize} (${pct.toFixed(1)}%)`,
       );
+      this.emitProgress();
     }
 
     const [ok, reason] = await this.riskManager.recordFill(filled, mode);
@@ -252,6 +258,7 @@ export class ArbitrageEngine {
   private async halt(reason: string): Promise<void> {
     this.status = BotStatus.ERROR;
     await this.log('error', `ENGINE HALTED: ${reason}`);
+    this.emitProgress();
   }
 
   private async complete(mode: string): Promise<void> {
@@ -259,6 +266,19 @@ export class ArbitrageEngine {
     await this.log('info', mode === 'open'
       ? `Complete! Total filled: ${this.filledTotal}`
       : `Close complete! Total: ${this.filledTotal}`);
+    this.emitProgress();
+  }
+
+  /** Notify listeners about current progress (status, filled, spread). */
+  private emitProgress(): void {
+    if (!this.progressCallback) return;
+    const spread = this.getSpread();
+    this.progressCallback({
+      botId: this.config.botId,
+      status: this.status,
+      filledSize: this.filledTotal.toString(),
+      currentSpread: spread !== null ? spread.toFixed(4) : null,
+    });
   }
 
   private async log(level: string, message: string): Promise<void> {
