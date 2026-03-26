@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { isAuthenticated, getRole } from './lib/auth'
 import { ToastProvider } from './hooks/useToast'
+import { AppLayout } from './components/layout'
 import Login from './pages/Login'
 import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
@@ -12,13 +13,13 @@ import Radar from './pages/Radar'
 import Watchlist from './pages/Watchlist'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  return isAuthenticated() ? <>{children}</> : <Navigate to="/login" replace />
+  return isAuthenticated() ? <AppLayout>{children}</AppLayout> : <Navigate to="/login" replace />
 }
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated()) return <Navigate to="/login" replace />
   if (getRole() !== 'admin') return <Navigate to="/" replace />
-  return <>{children}</>
+  return <AppLayout>{children}</AppLayout>
 }
 
 export default function App() {
